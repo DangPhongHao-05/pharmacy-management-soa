@@ -21,6 +21,9 @@ builder.Services.AddOpenApi();
 builder.Services.AddScoped<IImportRepository, ImportRepository>();
 builder.Services.AddScoped<IImportService, ImportService>();
 
+builder.Services.AddScoped<ISupplierRepository,SupplierRepository>();
+builder.Services.AddScoped<ISupplierService,SupplierService>();
+
 var app = builder.Build();
 // Đăng ký Middleware bắt lỗi toàn cục
 app.UseMiddleware<ExceptionMiddleware>();
