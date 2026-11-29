@@ -24,6 +24,28 @@ export async function checkConnection() {
   return rows[0]?.ok === 1;
 }
 
+/**
+ * Run a callback inside a database transaction.
+ * Commits when the callback resolves, rolls back when it throws.
+ * @template T
+ * @param {(client: import('pg').PoolClient) => Promise<T>} callback
+ * @returns {Promise<T>}
+ */
+export async function withTransaction(callback) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await callback(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function closePool() {
   await pool.end();
 }

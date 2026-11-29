@@ -67,7 +67,13 @@ Nếu không kết nối được database, endpoint trả về HTTP `503` với
 src/
 ├── config/
 │   ├── env.js              # Load & validate biến môi trường
-│   └── db.js               # PostgreSQL pool (Supabase SSL)
+│   └── db.js               # PostgreSQL pool + withTransaction()
+├── constants/
+│   └── saleStatus.js       # PENDING | COMPLETED | CANCELLED
+├── models/
+│   ├── index.js
+│   ├── sale.model.js       # Bảng sales
+│   └── saleDetail.model.js # Bảng sale_details
 ├── controllers/
 │   └── health.controller.js
 ├── routes/
@@ -80,4 +86,28 @@ src/
 └── server.js               # Khởi động server + graceful shutdown
 ```
 
-Các thư mục `models/`, `services/` và route nghiệp vụ sẽ được bổ sung khi triển khai tính năng bán hàng.
+## Tầng model
+
+`sale.model.js`:
+```js
+findAll({ limit, offset, status, creatorUserId })
+count({ status, creatorUserId })
+findById(id)
+findByIdWithDetails(id)
+create({ totalPrice, creatorUserId, status })
+updateStatus(id, status)
+remove(id)
+```
+
+`saleDetail.model.js`:
+```js
+findBySaleId(saleId)
+findById(id)
+createMany(saleId, items)
+deleteBySaleId(saleId)
+```
+
+- Tất cả hàm nhận tham số `client` tuỳ chọn để chạy trong transaction (`withTransaction` trong `config/db.js`).
+- Dữ liệu trả về dùng camelCase; cột `bigint` được chuyển sang `Number`.
+- Ràng buộc DB: `status ∈ {PENDING, COMPLETED, CANCELLED}`, `quantity > 0`, `unit_price >= 0`, `total_price >= 0`.
+- Controller/route nghiệp vụ **chưa triển khai** (theo yêu cầu hiện tại).
