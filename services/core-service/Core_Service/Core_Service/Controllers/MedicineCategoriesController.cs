@@ -27,7 +27,7 @@ public class MedicineCategoriesController : ControllerBase
     {
         var category = await _service.GetByIdAsync(id);
         return category == null
-            ? NotFound(new { message = "Kh�ng t�m th?y danh m?c thu?c" })
+            ? NotFound(new { message = "Không tìm thấy danh mục thuốc" })
             : Ok(category);
     }
 
@@ -41,7 +41,7 @@ public class MedicineCategoriesController : ControllerBase
         }
         catch (DbUpdateException)
         {
-            return Conflict(new { message = "Slug danh m?c thu?c ?� t?n t?i" });
+            return Conflict(new { message = "Slug danh mục thuốc đã tồn tại" });
         }
     }
 
@@ -52,12 +52,12 @@ public class MedicineCategoriesController : ControllerBase
         {
             var category = await _service.UpdateAsync(id, dto);
             return category == null
-                ? NotFound(new { message = "Kh�ng t�m th?y danh m?c thu?c" })
+                ? NotFound(new { message = "Không tìm thấy danh mục thuốc" })
                 : Ok(category);
         }
         catch (DbUpdateException)
         {
-            return Conflict(new { message = "Slug danh m?c thu?c ?� t?n t?i" });
+            return Conflict(new { message = "Slug danh mục thuốc đã tồn tại" });
         }
     }
 
@@ -68,12 +68,12 @@ public class MedicineCategoriesController : ControllerBase
         {
             var deleted = await _service.DeleteAsync(id);
             return deleted
-                ? Ok(new { message = "X�a danh m?c thu?c th�nh c�ng" })
-                : NotFound(new { message = "Kh�ng t�m th?y danh m?c thu?c" });
+                ? Ok(new { message = "Xóa danh mục thuốc thành công" })
+                : NotFound(new { message = "Không tìm thấy danh mục thuốc" });
         }
         catch (DbUpdateException)
         {
-            return Conflict(new { message = "Kh�ng th? x�a danh m?c v� ?ang c� thu?c li�n quan" });
+            return Conflict(new { message = "Không thể xóa danh mục vì đang có thuốc liên quan" });
         }
     }
 }

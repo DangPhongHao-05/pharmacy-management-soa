@@ -27,7 +27,7 @@ namespace Core_Service.Middlewares
 
         private static Task HandleExceptionAsync(HttpContext context, Exception exception)
         {
-            context.Response.ContentType = "application/json";
+            context.Response.ContentType = "application/json; charset=utf-8";
 
             // Phân loại mã lỗi HTTP tương ứng với từng loại Exception
             var statusCode = exception switch

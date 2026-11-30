@@ -1,12 +1,12 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace Core_Service.DTOs;
 
 public class MedicineCategoryDTO
 {
-    [Required(ErrorMessage = "T�n danh m?c kh�ng ???c ?? tr?ng")]
+    [Required(ErrorMessage = "Tên danh mục không được để trống")]
     public string Name { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Slug kh�ng ???c ?? tr?ng")]
+    [Required(ErrorMessage = "Slug không được để trống")]
     public string Slug { get; set; } = string.Empty;
 }
