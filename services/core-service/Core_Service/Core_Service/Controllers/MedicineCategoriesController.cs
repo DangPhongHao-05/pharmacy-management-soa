@@ -1,4 +1,4 @@
-using Core_Service.DTOs;
+ï»¿using Core_Service.DTOs;
 using Core_Service.Interfaces.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -27,7 +27,7 @@ public class MedicineCategoriesController : ControllerBase
     {
         var category = await _service.GetByIdAsync(id);
         return category == null
-            ? NotFound(new { message = "Không tìm th?y danh m?c thu?c" })
+            ? NotFound(new { message = "Khï¿½ng tï¿½m th?y danh m?c thu?c" })
             : Ok(category);
     }
 
@@ -41,7 +41,7 @@ public class MedicineCategoriesController : ControllerBase
         }
         catch (DbUpdateException)
         {
-            return Conflict(new { message = "Slug danh m?c thu?c ?ã t?n t?i" });
+            return Conflict(new { message = "Slug danh m?c thu?c ?ï¿½ t?n t?i" });
         }
     }
 
@@ -52,12 +52,12 @@ public class MedicineCategoriesController : ControllerBase
         {
             var category = await _service.UpdateAsync(id, dto);
             return category == null
-                ? NotFound(new { message = "Không tìm th?y danh m?c thu?c" })
+                ? NotFound(new { message = "Khï¿½ng tï¿½m th?y danh m?c thu?c" })
                 : Ok(category);
         }
         catch (DbUpdateException)
         {
-            return Conflict(new { message = "Slug danh m?c thu?c ?ã t?n t?i" });
+            return Conflict(new { message = "Slug danh m?c thu?c ?ï¿½ t?n t?i" });
         }
     }
 
@@ -68,12 +68,12 @@ public class MedicineCategoriesController : ControllerBase
         {
             var deleted = await _service.DeleteAsync(id);
             return deleted
-                ? Ok(new { message = "Xóa danh m?c thu?c thành công" })
-                : NotFound(new { message = "Không tìm th?y danh m?c thu?c" });
+                ? Ok(new { message = "Xï¿½a danh m?c thu?c thï¿½nh cï¿½ng" })
+                : NotFound(new { message = "Khï¿½ng tï¿½m th?y danh m?c thu?c" });
         }
         catch (DbUpdateException)
         {
-            return Conflict(new { message = "Không th? xóa danh m?c vì ?ang có thu?c liên quan" });
+            return Conflict(new { message = "Khï¿½ng th? xï¿½a danh m?c vï¿½ ?ang cï¿½ thu?c liï¿½n quan" });
         }
     }
 }

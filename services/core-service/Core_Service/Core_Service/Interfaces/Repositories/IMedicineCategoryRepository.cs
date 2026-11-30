@@ -1,4 +1,4 @@
-using Core_Service.Models;
+﻿using Core_Service.Models;
 
 namespace Core_Service.Interfaces.Repositories;
 
