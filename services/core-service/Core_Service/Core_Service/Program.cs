@@ -1,4 +1,4 @@
-﻿using Core_Service.Data;
+using Core_Service.Data;
 using Core_Service.Interfaces.Repositories;
 using Core_Service.Interfaces.Services;
 using Core_Service.Repositories;
@@ -26,6 +26,9 @@ builder.Services.AddScoped<ISupplierService,SupplierService>();
 
 builder.Services.AddScoped<IMedicineCategoryRepository, MedicineCategoryRepository>();
 builder.Services.AddScoped<IMedicineCategoryService, MedicineCategoryService>();
+
+builder.Services.AddScoped<IInventoryRepository, InventoryRepository>();
+builder.Services.AddScoped<IInventoryService, InventoryService>();
 
 var app = builder.Build();
 // Đăng ký Middleware bắt lỗi toàn cục
