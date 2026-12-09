@@ -3,6 +3,10 @@
 > Phạm vi thay đổi: **chỉ trong `services/sales-service/`**.
 > Không sửa `core-service`, `auth-service`, `reporting-service` hay `database/`.
 > Giao tiếp liên service chỉ qua HTTP API đã có sẵn của Core.
+>
+> **Trạng thái (2026-12-09):** đã triển khai xong theo kế hoạch này. Báo cáo:
+> [`2026-12-09-payment-implementation.md`](../../../docs/report/2026-12-09-payment-implementation.md)
+> · [vấn đề cần lead chốt](../../../docs/report/2026-12-09-payment-open-decisions.md).
 
 ---
 
@@ -95,7 +99,7 @@ Bất biến: `quantity > 0`, `quantity_base = quantity × conversion_factor`, `
 | # | Mâu thuẫn | Nguồn | Cách xử lý đã chọn |
 |---|---|---|---|
 | C1 | **Số lần thanh toán**: “Sales 1–N Payments” vs “thiết kế giả định … thanh toán một lần” | srs §6.2 dòng 205 ↔ db-schema §7 dòng 144 | Thiết kế **hỗ trợ N lần** (superset của “1 lần”): thực tế dùng 1 lần vẫn chạy đúng 1 bản ghi `payments` |
-| C2 | **Kiểu tiền**: `DECIMAL(12,2)` vs thực tế triển khai `long` | db-schema §2.1/§3 ↔ `Medicine.cs` dòng 16 `public long SalePrice`; `saleDetail.model.js` cast `$5::bigint[]` | Dùng **BIGINT (VND nguyên)** cho cột tiền mới, đồng bộ Core. Nếu bắt buộc theo tài liệu: `ALTER TYPE … NUMERIC(12,2)` và đổi `utils/money.js` sang cents |
+| C2 | **Kiểu tiền**: `DECIMAL(12,2)` vs thực tế triển khai `long` | db-schema §2.1/§3 ↔ `Medicine.cs` dòng 16 `public long SalePrice`; `saleDetail.model.js` cast `$5::bigint[]` | **Theo tài liệu**: cột tiền mới là `NUMERIC(12,2)`, hai cột tiền cũ được `ALTER TYPE` nới rộng; trong code tính bằng cent. Ghi nhận tại `docs/report/2026-12-09-payment-doc-conflicts.md` (M1) |
 | C3 | **Tên người thực hiện**: `EmployeeID` (srs) vs `user_id` (db-schema) | srs dòng 170 ↔ db-schema dòng 85 | Giữ `creator_user_id` (đã có); API trả `cashierUserId` |
 | C4 | **Sales domain có 2 hay 4 bảng**: db-schema “sales_db: 2 bảng” vs srs có thêm Payments + Invoices | db-schema dòng 11 ↔ srs §6.1 | Theo srs (đầy đủ hơn) → `payments`, `invoices` là **bảng mới**, không nằm trong 9 bảng tối giản |
 
@@ -157,7 +161,7 @@ hoàn tiền sau thanh toán; UI (`frontend/` trống); cập nhật `docs/db-sc
 
 | # | Quyết định | Căn cứ |
 |---|---|---|
-| D1 | Tiền = số nguyên VND (`BIGINT`), hỗ trợ tối đa 2 chữ số thập phân ở API nếu sau này đổi | C2 §1.6 — đồng bộ `long SalePrice` của Core |
+| D1 | Tiền lưu `NUMERIC(12,2)` theo tài liệu; tính toán nội bộ bằng số nguyên **cent** | C2 §1.6 — tài liệu là chuẩn, tránh sai số dấu phẩy động |
 | D2 | `sales.total_price` ≡ `TotalAmount`; thêm `subtotal`, `discount_amount` | Không phá model hiện có |
 | D3 | `payment_status`: `PENDING/PARTIAL/PAID/REFUNDED`; `sales.status`: `PENDING/COMPLETED/CANCELLED` | srs tách PaymentStatus vs SaleStatus |
 | D4 | Cho phép trả nhiều lần; chỉ chốt đơn (gọi Core + xuất hóa đơn) ở lần cuối | C1 §1.6 |
@@ -191,87 +195,20 @@ Bất biến:
 
 ### 5.2. DDL — `db/migrations/001_payment.sql`
 
-```sql
-BEGIN;
-
--- (1) sales: Subtotal / DiscountAmount / PaymentStatus (srs §6.1)
-ALTER TABLE sales
-  ADD COLUMN IF NOT EXISTS subtotal          BIGINT NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS discount_amount   BIGINT NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS payment_status    VARCHAR(20) NOT NULL DEFAULT 'PENDING',
-  ADD COLUMN IF NOT EXISTS paid_at           TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS stock_deducted_at TIMESTAMPTZ,   -- ➕ đối soát
-  ADD COLUMN IF NOT EXISTS updated_at        TIMESTAMPTZ NOT NULL DEFAULT now();
-
-ALTER TABLE sales DROP CONSTRAINT IF EXISTS sales_payment_status_check;
-ALTER TABLE sales ADD CONSTRAINT sales_payment_status_check
-  CHECK (payment_status IN ('PENDING','PARTIAL','PAID','REFUNDED'));
-ALTER TABLE sales DROP CONSTRAINT IF EXISTS sales_amounts_check;
-ALTER TABLE sales ADD CONSTRAINT sales_amounts_check
-  CHECK (subtotal >= 0 AND discount_amount >= 0 AND discount_amount <= subtotal);
-
--- (2) sale_details: MedicineUnitID / QuantityBase / LineTotal (srs §6.1)
-ALTER TABLE sale_details
-  ADD COLUMN IF NOT EXISTS medicine_unit_id  BIGINT,
-  ADD COLUMN IF NOT EXISTS unit_name         VARCHAR(30),
-  ADD COLUMN IF NOT EXISTS conversion_factor INTEGER NOT NULL DEFAULT 1,
-  ADD COLUMN IF NOT EXISTS quantity_base     INTEGER,
-  ADD COLUMN IF NOT EXISTS line_total        BIGINT,
-  ADD COLUMN IF NOT EXISTS medicine_name     VARCHAR(200);
-
-UPDATE sale_details SET quantity_base = quantity                  WHERE quantity_base IS NULL;
-UPDATE sale_details SET line_total    = quantity * unit_price     WHERE line_total    IS NULL;
-
-ALTER TABLE sale_details ALTER COLUMN quantity_base SET NOT NULL;
-ALTER TABLE sale_details ALTER COLUMN line_total    SET NOT NULL;
-
-ALTER TABLE sale_details ADD CONSTRAINT sale_details_factor_positive
-  CHECK (conversion_factor > 0);
-ALTER TABLE sale_details ADD CONSTRAINT sale_details_quantity_base_positive
-  CHECK (quantity_base > 0);
-ALTER TABLE sale_details ADD CONSTRAINT sale_details_unit_consistency
-  CHECK (quantity * conversion_factor = quantity_base);
-ALTER TABLE sale_details ADD CONSTRAINT sale_details_line_total_check
-  CHECK (line_total = quantity * unit_price);
-
--- (3) Payments (srs §6.1)
-CREATE TABLE IF NOT EXISTS payments (
-  id                    BIGSERIAL PRIMARY KEY,
-  sale_id               BIGINT NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
-  payment_method        VARCHAR(20) NOT NULL
-                        CHECK (payment_method IN ('CASH','BANK_TRANSFER','CARD','E_WALLET')),
-  amount                BIGINT NOT NULL CHECK (amount > 0),
-  payment_status        VARCHAR(20) NOT NULL DEFAULT 'PAID'
-                        CHECK (payment_status IN ('PENDING','PAID','FAILED','REFUNDED')),
-  transaction_reference VARCHAR(120),
-  cash_received         BIGINT CHECK (cash_received IS NULL OR cash_received >= amount),
-  change_amount         BIGINT CHECK (change_amount IS NULL OR change_amount >= 0),
-  idempotency_key       VARCHAR(80) UNIQUE,
-  created_by            BIGINT NOT NULL,
-  paid_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT payments_reference_required
-    CHECK (payment_method = 'CASH' OR transaction_reference IS NOT NULL),
-  CONSTRAINT payments_change_consistency
-    CHECK ((change_amount IS NULL AND cash_received IS NULL)
-        OR (change_amount = cash_received - amount))
-);
-
-CREATE INDEX IF NOT EXISTS idx_payments_sale_id ON payments (sale_id, paid_at DESC);
-
--- (4) Invoices (srs §6.1: SaleID UNIQUE)
-CREATE TABLE IF NOT EXISTS invoices (
-  id             BIGSERIAL PRIMARY KEY,
-  sale_id        BIGINT NOT NULL UNIQUE REFERENCES sales(id) ON DELETE CASCADE,
-  invoice_number VARCHAR(40) NOT NULL UNIQUE,
-  issued_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-  total_amount   BIGINT NOT NULL CHECK (total_amount >= 0)
-);
-
-COMMIT;
-```
-
-> Nếu chốt theo tài liệu (C2) là `NUMERIC(12,2)`: đổi 6 cột tiền `BIGINT → NUMERIC(12,2)` và bỏ ràng buộc
-> `line_total = quantity * unit_price` (sẽ cần so sánh với sai số), đồng thời `utils/money.js` chuyển sang cents.
+> Nguồn duy nhất là file migration (đã triển khai theo đúng file này — không chép lại DDL ở đây để tránh lệch).
+> Tóm tắt nội dung:
+>
+> - **(0)** `ALTER TYPE` hai cột tiền đã có (`sales.total_price`, `sale_details.unit_price`) sang `NUMERIC(12,2)`
+>   theo `docs/db-schema.md` §3.
+> - **(1) `sales`** += `subtotal`, `discount_amount`, `payment_status`, `paid_at`, `stock_deducted_at`, `updated_at`
+>   + CHECK `payment_status`, CHECK `discount_amount <= subtotal`.
+> - **(2) `sale_details`** += `medicine_unit_id`, `unit_name`, `conversion_factor`, `quantity_base`, `line_total`,
+>   `medicine_name` + CHECK `quantity * conversion_factor = quantity_base`, CHECK `line_total = quantity * unit_price`.
+> - **(3) `payments`**: `payment_method`, `amount`, `paid_at`, `payment_status`, `transaction_reference`,
+>   `cash_received`, `change_amount`, `idempotency_key`, `created_by`.
+> - **(4) `invoices`**: `sale_id UNIQUE`, `invoice_number UNIQUE`, `issued_at`, `total_amount`.
+>
+> Chi tiết + comment nguồn tài liệu: [`db/migrations/001_payment.sql`](../db/migrations/001_payment.sql).
 
 ### 5.3. API (mount dưới `/api`) — tài liệu không quy định, đây là thiết kế đề xuất
 
@@ -472,7 +409,7 @@ P2/P3/P4/P8 làm song song được.
 | A1 | Làm luôn `POST /api/sales` (bắt buộc, vì chưa có API nào để thanh toán) | Không làm ⇒ P5 rút ~60% |
 | A2 | Trả nhiều lần (PARTIAL) — hỗ trợ cả trường hợp 1 lần | Chỉ 1 lần ⇒ bỏ `PARTIAL` |
 | A3 | Phương thức: `CASH`, `BANK_TRANSFER`, `CARD`, `E_WALLET` | Sửa CHECK + constant |
-| A4 | Tiền nguyên VND (C2) | Đổi sang `NUMERIC(12,2)` + money theo cents |
+| A4 | Tiền lưu `NUMERIC(12,2)` (theo tài liệu), tính bằng cent | Nếu chốt VND nguyên: đổi 6 cột sang `BIGINT` |
 | A5 | Không làm hoàn tiền/hủy sau thanh toán | Thêm API refund (Phase 9) |
 | A6 | Không sửa Core dù thiếu G1/G2 | Nếu được sửa: thêm 2 endpoint đọc giá + quy đổi, bỏ phụ thuộc client |
 | A7 | Không cập nhật `docs/db-schema.md` | Nếu được phép: bổ sung mục Payments/Invoices cho khớp srs |
