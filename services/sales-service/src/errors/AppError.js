@@ -37,6 +37,13 @@ export class ConflictError extends AppError {
   }
 }
 
+/** 401 — thiếu hoặc sai danh tính người dùng. */
+export class UnauthorizedError extends AppError {
+  constructor(message, details) {
+    super(message, { statusCode: 401, code: 'UNAUTHORIZED', details });
+  }
+}
+
 /** 502 — Core Service lỗi hoặc không phản hồi. */
 export class UpstreamError extends AppError {
   constructor(message, { code = 'UPSTREAM_UNAVAILABLE', details } = {}) {
