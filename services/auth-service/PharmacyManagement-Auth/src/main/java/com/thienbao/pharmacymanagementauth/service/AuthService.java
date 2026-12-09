@@ -60,8 +60,10 @@ public class AuthService {
 			Long userId,
 			String username
 	) {
-		String accessToken = jwtService.generateAccessToken(userId, username);
-		String refreshToken = jwtService.generateRefreshToken(userId, username);
+		User.Role role = userService.findRoleByUsernameOrThrow(username);
+
+		String accessToken = jwtService.generateAccessToken(userId, username, role.name());
+		String refreshToken = jwtService.generateRefreshToken(userId, username, role.name());
 
 		refreshTokenService.save(
 				RefreshToken.builder()
@@ -155,9 +157,10 @@ public class AuthService {
 
 		Long userId = jwtService.extractUserIdFromRefreshToken(rawRefreshToken);
 		String username = jwtService.extractUsernameFromRefreshToken(rawRefreshToken);
+		String role = jwtService.extractRoleFromRefreshToken(rawRefreshToken);
 
-		String newAccessToken = jwtService.generateAccessToken(userId, username);
-		String newRefreshToken = jwtService.generateRefreshToken(userId, username);
+		String newAccessToken = jwtService.generateAccessToken(userId, username, role);
+		String newRefreshToken = jwtService.generateRefreshToken(userId, username, role);
 
 		RefreshToken refreshToken = RefreshToken.builder()
 				.jti(jwtService.extractJtiFromRefreshToken(newRefreshToken))

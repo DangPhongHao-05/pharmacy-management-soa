@@ -1,0 +1,166 @@
+package com.thienbao.pharmacymanagementauth;
+
+import com.thienbao.pharmacymanagementauth.service.JwtService;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.FieldDefaults;
+import org.jspecify.annotations.NonNull;
+import org.springframework.cloud.gateway.server.mvc.common.MvcUtils;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.servlet.function.HandlerFilterFunction;
+import org.springframework.web.servlet.function.RouterFunction;
+import org.springframework.web.servlet.function.ServerRequest;
+import org.springframework.web.servlet.function.ServerResponse;
+import org.springframework.web.util.UriComponentsBuilder;
+
+import java.net.URI;
+import java.time.Duration;
+import java.util.Locale;
+
+import static org.springframework.cloud.gateway.server.mvc.filter.Bucket4jFilterFunctions.rateLimit;
+import static org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions.route;
+import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFunctions.http;
+import static org.springframework.web.servlet.function.RequestPredicates.path;
+
+@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+@RequiredArgsConstructor
+@Configuration
+public class GatewayConfig {
+
+	JwtService jwtService;
+
+	public static final String BASE_ADDRESS = "http://localhost";
+
+	@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+	@Getter
+	@AllArgsConstructor
+	private enum Port {
+		CORE(8081),
+		SALE(8082),
+		REPORT(8083);
+
+		int value;
+	}
+
+	@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+	@Getter
+	@AllArgsConstructor
+	private enum Service {
+		CORE(BASE_ADDRESS + ":" + Port.CORE.getValue()),
+		SALE(BASE_ADDRESS + ":" + Port.SALE.getValue()),
+		REPORT(BASE_ADDRESS + ":" + Port.REPORT.getValue());
+
+		String url;
+	}
+
+	@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+	@Getter
+	@AllArgsConstructor
+	private enum Header {
+		USER_ID("X-User-Id"),
+		USERNAME("X-Username"),
+		ROLE("X-Role");
+
+		String value;
+	}
+
+	/**
+	 * /api/core
+	 */
+	@Bean
+	public RouterFunction<ServerResponse> coreRoute() {
+		return getServerResponseRouterFunction(Service.CORE);
+	}
+
+	/**
+	 * /api/sale
+	 */
+	@Bean
+	public RouterFunction<ServerResponse> saleRoute() {
+		return getServerResponseRouterFunction(Service.SALE);
+	}
+
+	/**
+	 * /api/report
+	 */
+	@Bean
+	public RouterFunction<ServerResponse> reportRoute() {
+		return getServerResponseRouterFunction(Service.REPORT);
+	}
+
+	@NonNull
+	private RouterFunction<ServerResponse> getServerResponseRouterFunction(Service service) {
+		String name = service.name().toLowerCase(Locale.ROOT);
+		return route(name)
+				.route(
+						path("/api/" + name + "/**"), http()
+				)
+				.before(request -> {
+					ServerRequest newServerRequest = buildNewServerRequest(request);
+					URI targetUri = buildURI(service, newServerRequest);
+					MvcUtils.setRequestUrl(newServerRequest, targetUri);
+					return newServerRequest;
+				})
+				.filter(rateLimitFilter(service))
+				.build();
+	}
+
+	private HandlerFilterFunction<ServerResponse, ServerResponse> rateLimitFilter(Service service) {
+		return rateLimit(config -> config
+				.setCapacity(100)
+				.setPeriod(Duration.ofMinutes(1))
+				.setKeyResolver(request ->
+						service + ":" + request.servletRequest().getRemoteAddr()
+				)
+		);
+	}
+
+	private void removeHeader(ServerRequest.Builder requestBuilder) {
+		requestBuilder.headers(headers -> {
+			for (Header header : Header.values()) {
+				headers.remove(header.getValue());
+			}
+		});
+	}
+
+	private void setHeader(ServerRequest.Builder requestBuilder, Authentication authentication) {
+		if (
+				authentication != null
+						&& authentication.isAuthenticated()
+						&& (authentication.getPrincipal() instanceof Jwt jwt)
+		) {
+			requestBuilder.headers(headers -> {
+				headers.set(Header.USER_ID.getValue(), String.valueOf(jwtService.extractUserIdFromJwt(jwt)));
+				headers.set(Header.USERNAME.getValue(), jwtService.extractUsernameFromJwt(jwt));
+				headers.set(Header.ROLE.getValue(), jwtService.extractRoleFromJwt(jwt));
+			});
+		}
+	}
+
+	public ServerRequest buildNewServerRequest(ServerRequest originalServerRequest) {
+		ServerRequest.Builder requestBuilder = ServerRequest.from(originalServerRequest);
+
+		removeHeader(requestBuilder);
+
+		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+
+		setHeader(requestBuilder, authentication);
+
+		return requestBuilder.build();
+	}
+
+	private URI buildURI(Service service, ServerRequest serverRequest) {
+		return UriComponentsBuilder.fromUriString(service.getUrl())
+				.path(serverRequest.uri().getRawPath())
+				.query(serverRequest.uri().getRawQuery())
+				.build(true)
+				.toUri();
+	}
+
+}

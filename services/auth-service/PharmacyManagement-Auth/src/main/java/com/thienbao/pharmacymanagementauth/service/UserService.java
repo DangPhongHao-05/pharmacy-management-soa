@@ -84,6 +84,15 @@ public class UserService {
 				);
 	}
 
+	@Transactional(readOnly = true)
+	public User.Role findRoleByUsernameOrThrow(String username) {
+		return userRepository
+				.findRoleByUsername(username)
+				.orElseThrow(() ->
+						new GlobalException(GlobalException.Type.NOT_FOUND, "User not found")
+				);
+	}
+
 	public boolean existsById(Long id) {
 		return userRepository.existsById(id);
 	}
