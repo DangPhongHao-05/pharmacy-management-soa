@@ -24,12 +24,21 @@ Hệ thống quản lý nhà thuốc được xây dựng theo kiến trúc **SO
 
 ## 🛠️ Tech Stack
 
-| Service              | Framework    | Responsibility                  |
-| -------------------- | ------------ | ------------------------------- |
-| 🔐 Auth Service      | Spring Boot  | Authentication & Authorization  |
-| 💊 Core Service      | ASP.NET Core | Medicine & Inventory Management |
-| 🛒 Sales Service     | Express.js   | Sales & Payment                 |
-| 📊 Reporting Service | FastAPI      | Statistics & Reporting          |
+| Service           | Framework    | Responsibility                  |
+| ----------------- | ------------ | ------------------------------- |
+| 🔐 Auth Service   | Spring Boot  | Authentication & Authorization  |
+| 💊 Core Service   | ASP.NET Core | Medicine & Inventory Management |
+| 🛒 Sale Service   | Express.js   | Sales & Payment                 |
+| 📊 Report Service | FastAPI      | Statistics & Reporting          |
+
+## 🌐 Service Ports & API Prefixes
+
+| Service           | Port   | API Prefix    |
+| ----------------- | ------ | ------------- |
+| 🔐 Auth Service   | `8080` | `/api/auth`   |
+| 💊 Core Service   | `8081` | `/api/core`   |
+| 🛒 Sale Service   | `8082` | `/api/sale`   |
+| 📊 Report Service | `8083` | `/api/report` |
 
 ## 📁 Project Structure
 
@@ -38,8 +47,8 @@ pharmacy-management-soa/
 ├── services/
 │   ├── auth-service/        # Spring Boot
 │   ├── core-service/        # ASP.NET Core
-│   ├── sales-service/       # Express.js
-│   └── reporting-service/   # FastAPI
+│   ├── sale-service/        # Express.js
+│   └── report-service/      # FastAPI
 ├── frontend/
 ├── database/
 ├── docs/
