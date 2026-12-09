@@ -75,3 +75,30 @@ Nghĩa là: **toàn bộ logic đã viết xong nhưng chưa được chạy v�
 - Rủi ro nếu chạy migration trên dữ liệu cũ: CHECK `quantity * conversion_factor = quantity_base`
   sẽ chặn nếu có dòng lệch. Cách xử lý: chạy `SELECT ... WHERE quantity * conversion_factor <> quantity_base`
   sau backfill để kiểm tra trước khi thêm constraint.
+
+---
+
+## 5. Cập nhật sau khi kiểm tra thêm (2026-12-09)
+
+**Không phải Supabase “sập toàn hệ thống”.** Core Service đang trỏ tới một host Supabase **khác** và
+host đó **vẫn phân giải được**:
+
+| Service | Host DB (không kèm credential) | DNS |
+|---|---|---|
+| Core Service (`appsettings.json` → `ConnectionStrings:Supabase`) | `aws-0-ap-southeast-2.pooler.supabase.com` (pooler, project `cnjhbdmxajbennzyigag`) | ✅ phân giải được (`3.106.102.114`, `13.237.241.81`) |
+| Sales Service (`.env` → `SOA_PHARMACY_MANAGEMENT_SALES_SUPABASE_URL`) | `db.oyenbjsbfqlpkkclqwef.supabase.co` (direct connection, project khác) | ❌ `DNS name does not exist` |
+
+Suy luận: `sales-service` đang dùng connection string của một project đã bị xoá/pause/đổi tên,
+trong khi project phía Core còn sống.
+
+**Hướng xử lý (cần lead/owner DB quyết định):**
+
+1. Cấp connection string hợp lệ cho `sales_db` (project còn sống — có thể tạo project riêng cho
+   sales-service hoặc tạo database/schema riêng trong project đang dùng), rồi cập nhật `.env`.
+2. **Không** dùng credential của Core cho sales-service: vi phạm ranh giới dữ liệu giữa service
+   (`docs/db-schema.md` §6 ghi mỗi service sở hữu dữ liệu của mình).
+3. Sau khi có URL mới: chạy migration rồi làm theo mục 3 ở trên.
+
+Thêm một phát hiện liên quan tới bảo mật: connection string của Core (kèm mật khẩu) đang nằm trong
+file được git track — xem `2026-12-09-repo-credentials-in-repo.md`.
+
