@@ -1,3 +1,3 @@
 export function notFound(_req, res) {
-  res.status(404).json({ message: 'Not found' });
+  res.status(404).json({ code: 'NOT_FOUND', message: 'Not found' });
 }
