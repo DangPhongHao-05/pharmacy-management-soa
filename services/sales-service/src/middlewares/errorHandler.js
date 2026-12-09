@@ -18,6 +18,17 @@ export function errorHandler(error, req, res, _next) {
     return;
   }
 
+  // Lỗi do body-parser khi client gửi JSON hỏng / payload quá lớn.
+  if (error?.type === 'entity.parse.failed') {
+    res.status(400).json({ code: 'INVALID_JSON', message: 'Body không phải JSON hợp lệ.' });
+    return;
+  }
+
+  if (error?.type === 'entity.too.large') {
+    res.status(413).json({ code: 'PAYLOAD_TOO_LARGE', message: 'Body vượt quá giới hạn cho phép.' });
+    return;
+  }
+
   const mapped = PG_ERROR_MAP[error?.code];
   if (mapped) {
     res.status(mapped.statusCode).json({ code: mapped.code, message: mapped.message });
