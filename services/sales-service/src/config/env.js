@@ -22,9 +22,31 @@ const toBoolean = (value, fallback) => {
   return !['false', '0', 'no', 'off'].includes(String(value).toLowerCase());
 };
 
+const toPositiveInt = (value, fallback) => {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+};
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.SOA_PHARMACY_MANAGEMENT_SALES_PORT ?? 3000),
   databaseUrl: process.env.SOA_PHARMACY_MANAGEMENT_SALES_SUPABASE_URL,
   databaseSsl: toBoolean(process.env.SOA_PHARMACY_MANAGEMENT_SALES_SUPABASE_SSL, true),
+
+  // Core Service: source of truth for medicine stock and expiry dates.
+  coreServiceUrl: (
+    process.env.SOA_PHARMACY_MANAGEMENT_SALES_CORE_SERVICE_URL ?? 'http://localhost:5077'
+  ).replace(/\/+$/, ''),
+  coreServiceTimeoutMs: toPositiveInt(
+    process.env.SOA_PHARMACY_MANAGEMENT_SALES_CORE_SERVICE_TIMEOUT_MS,
+    5000,
+  ),
+  coreServiceRetries: toPositiveInt(
+    process.env.SOA_PHARMACY_MANAGEMENT_SALES_CORE_SERVICE_RETRIES,
+    2,
+  ),
+  stockPrecheck: toBoolean(process.env.SOA_PHARMACY_MANAGEMENT_SALES_STOCK_PRECHECK, true),
+
+  // HS256 signer key shared with auth-service (optional, see middlewares/auth.js).
+  jwtSignerKey: process.env.SOA_PHARMACY_MANAGEMENT_SALES_JWT_SIGNER_KEY || null,
 };
