@@ -1,6 +1,9 @@
 package com.thienbao.pharmacymanagementauth;
 
+import com.thienbao.pharmacymanagementauth.config.RateLimiterConfig;
 import com.thienbao.pharmacymanagementauth.service.JwtService;
+import io.github.bucket4j.ConsumptionProbe;
+import io.github.bucket4j.distributed.proxy.AsyncProxyManager;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -10,9 +13,11 @@ import org.jspecify.annotations.NonNull;
 import org.springframework.cloud.gateway.server.mvc.common.MvcUtils;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.function.HandlerFilterFunction;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.ServerRequest;
@@ -20,10 +25,8 @@ import org.springframework.web.servlet.function.ServerResponse;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
-import java.time.Duration;
 import java.util.Locale;
 
-import static org.springframework.cloud.gateway.server.mvc.filter.Bucket4jFilterFunctions.rateLimit;
 import static org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions.route;
 import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFunctions.http;
 import static org.springframework.web.servlet.function.RequestPredicates.path;
@@ -111,14 +114,37 @@ public class GatewayConfig {
 				.build();
 	}
 
+	@SuppressWarnings("unchecked")
 	private HandlerFilterFunction<ServerResponse, ServerResponse> rateLimitFilter(Service service) {
-		return rateLimit(config -> config
-				.setCapacity(100)
-				.setPeriod(Duration.ofMinutes(1))
-				.setKeyResolver(request ->
-						service + ":" + request.servletRequest().getRemoteAddr()
-				)
-		);
+		return (request, next) -> {
+			String remoteAddr = request.servletRequest().getRemoteAddr();
+			if (!StringUtils.hasText(remoteAddr)) {
+				return ServerResponse.status(HttpStatus.FORBIDDEN).build();
+			}
+
+			AsyncProxyManager<String> proxyManager = MvcUtils.getApplicationContext(request)
+					.getBean(AsyncProxyManager.class);
+			ConsumptionProbe probe = RateLimiterConfig.tryConsume(
+					proxyManager,
+					service + ":" + remoteAddr,
+					RateLimiterConfig.DEFAULT_BUCKET_CONFIGURATION
+			);
+			String remaining = String.valueOf(probe.getRemainingTokens());
+
+			if (probe.isConsumed()) {
+				ServerResponse serverResponse = next.handle(request);
+				serverResponse.headers().add(RateLimiterConfig.RATE_LIMIT_REMAINING_HEADER, remaining);
+				return serverResponse;
+			}
+
+			return ServerResponse.status(HttpStatus.TOO_MANY_REQUESTS)
+					.header(RateLimiterConfig.RATE_LIMIT_REMAINING_HEADER, remaining)
+					.header(
+							RateLimiterConfig.RETRY_AFTER_HEADER,
+							String.valueOf(RateLimiterConfig.calculateRetryAfterSeconds(probe))
+					)
+					.build();
+		};
 	}
 
 	private void removeHeader(ServerRequest.Builder requestBuilder) {
