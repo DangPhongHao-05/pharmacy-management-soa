@@ -10,7 +10,7 @@ group = "com.thienbao"
 version = "0.0.1-SNAPSHOT"
 description = "PharmacyManagement-Auth"
 
-extra.set("springCloudVersion", "2025.1.2")
+extra.set("springCloudVersion", "2026.0.0")
 val springCloudVersion = extra["springCloudVersion"]
 
 java {
