@@ -5,6 +5,7 @@ using Core_Service.Repositories;
 using Core_Service.Services;
 using Microsoft.EntityFrameworkCore;
 using Core_Service.Middlewares;
+using Core_Service.GrpcServices;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,6 +14,7 @@ var connectionString = builder.Configuration.GetConnectionString("Supabase");
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(connectionString));
 
+builder.Services.AddGrpc();
 // Add services to the container.
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
@@ -40,10 +42,13 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
-app.UseHttpsRedirection();
+//app.UseHttpsRedirection();
 
 app.UseAuthorization();
 
 app.MapControllers();
+
+// Đăng ký endpoint gRPC
+app.MapGrpcService<InventoryGrpcService>();
 
 app.Run();
