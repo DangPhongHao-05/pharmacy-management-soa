@@ -1,6 +1,9 @@
 import { pool } from '../config/db.js';
+import { parseDbAmount, toDbAmount } from '../utils/money.js';
 
-const COLUMNS = 'id, sale_id, medicine_id, batch_id, quantity, unit_price';
+const COLUMNS =
+  'id, sale_id, medicine_id, batch_id, medicine_name, medicine_unit_id, unit_name, ' +
+  'conversion_factor, quantity, quantity_base, unit_price, line_total';
 
 function mapDetail(row) {
   if (!row) return null;
@@ -9,13 +12,18 @@ function mapDetail(row) {
     saleId: Number(row.sale_id),
     medicineId: Number(row.medicine_id),
     batchId: Number(row.batch_id),
-    quantity: row.quantity,
-    unitPrice: Number(row.unit_price),
+    medicineName: row.medicine_name,
+    medicineUnitId: row.medicine_unit_id === null ? null : Number(row.medicine_unit_id),
+    unitName: row.unit_name,
+    conversionFactor: Number(row.conversion_factor),
+    quantity: Number(row.quantity),
+    quantityBase: Number(row.quantity_base),
+    unitPriceCents: parseDbAmount(row.unit_price),
+    lineTotalCents: parseDbAmount(row.line_total),
   };
 }
 
 /**
- * List every detail row of a sale.
  * @param {number} saleId
  * @param {import('pg').PoolClient | import('pg').Pool} [client]
  */
@@ -29,7 +37,6 @@ export async function findBySaleId(saleId, client = pool) {
 }
 
 /**
- * Find a single detail row by id.
  * @returns {Promise<object | null>}
  */
 export async function findById(id, client = pool) {
@@ -38,9 +45,13 @@ export async function findById(id, client = pool) {
 }
 
 /**
- * Bulk-insert details for a sale using a single UNNEST query.
+ * Ghi nhiều dòng bán trong một câu lệnh (UNNEST), giữ nguyên snapshot giá/đơn vị.
  * @param {number} saleId
- * @param {Array<{ medicineId: number, batchId: number, quantity: number, unitPrice: number }>} items
+ * @param {Array<{
+ *   medicineId: number, batchId: number, medicineName: string|null, medicineUnitId: number|null,
+ *   unitName: string|null, conversionFactor: number, quantity: number, quantityBase: number,
+ *   unitPriceCents: number
+ * }>} items
  * @param {import('pg').PoolClient | import('pg').Pool} [client]
  * @returns {Promise<object[]>}
  */
@@ -49,24 +60,51 @@ export async function createMany(saleId, items, client = pool) {
 
   const medicineIds = items.map((item) => item.medicineId);
   const batchIds = items.map((item) => item.batchId);
+  const medicineNames = items.map((item) => item.medicineName ?? null);
+  const medicineUnitIds = items.map((item) => item.medicineUnitId ?? null);
+  const unitNames = items.map((item) => item.unitName ?? null);
+  const conversionFactors = items.map((item) => item.conversionFactor);
   const quantities = items.map((item) => item.quantity);
-  const unitPrices = items.map((item) => item.unitPrice);
+  const quantityBases = items.map((item) => item.quantityBase);
+  const unitPrices = items.map((item) => toDbAmount(item.unitPriceCents));
+  // LineTotal = Quantity × UnitPrice (srs §6.1)
+  const lineTotals = items.map((item) => toDbAmount(item.unitPriceCents * item.quantity));
 
   const { rows } = await client.query(
-    `INSERT INTO sale_details (sale_id, medicine_id, batch_id, quantity, unit_price)
-     SELECT $1, medicine_id, batch_id, quantity, unit_price
-     FROM UNNEST($2::bigint[], $3::bigint[], $4::integer[], $5::bigint[])
-       AS t(medicine_id, batch_id, quantity, unit_price)
+    `INSERT INTO sale_details (
+       sale_id, medicine_id, batch_id, medicine_name, medicine_unit_id, unit_name,
+       conversion_factor, quantity, quantity_base, unit_price, line_total
+     )
+     SELECT $1, medicine_id, batch_id, medicine_name, medicine_unit_id, unit_name,
+            conversion_factor, quantity, quantity_base, unit_price, line_total
+       FROM UNNEST(
+         $2::bigint[], $3::bigint[], $4::text[], $5::bigint[], $6::text[], $7::integer[],
+         $8::integer[], $9::integer[], $10::numeric[], $11::numeric[]
+       ) AS t(
+         medicine_id, batch_id, medicine_name, medicine_unit_id, unit_name,
+         conversion_factor, quantity, quantity_base, unit_price, line_total
+       )
      RETURNING ${COLUMNS}`,
-    [saleId, medicineIds, batchIds, quantities, unitPrices],
+    [
+      saleId,
+      medicineIds,
+      batchIds,
+      medicineNames,
+      medicineUnitIds,
+      unitNames,
+      conversionFactors,
+      quantities,
+      quantityBases,
+      unitPrices,
+      lineTotals,
+    ],
   );
 
   return rows.map(mapDetail);
 }
 
 /**
- * Delete every detail row of a sale.
- * @returns {Promise<number>} number of deleted rows.
+ * @returns {Promise<number>} số dòng bị xoá.
  */
 export async function deleteBySaleId(saleId, client = pool) {
   const { rowCount } = await client.query('DELETE FROM sale_details WHERE sale_id = $1', [saleId]);
