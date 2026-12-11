@@ -13,6 +13,7 @@ import org.jspecify.annotations.NonNull;
 import org.springframework.cloud.gateway.server.mvc.common.MvcUtils;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -37,6 +38,7 @@ import static org.springframework.web.servlet.function.RequestPredicates.path;
 public class GatewayConfig {
 
 	JwtService jwtService;
+	Environment environment;
 
 	public static final String BASE_ADDRESS = "http://localhost";
 
@@ -56,12 +58,13 @@ public class GatewayConfig {
 	@Getter
 	@AllArgsConstructor
 	private enum Service {
-		AUTH(BASE_ADDRESS + ":" + Port.AUTH.getValue()),
-		CORE(BASE_ADDRESS + ":" + Port.CORE.getValue()),
-		SALE(BASE_ADDRESS + ":" + Port.SALE.getValue()),
-		REPORT(BASE_ADDRESS + ":" + Port.REPORT.getValue());
+		AUTH("gateway.services.auth-url", BASE_ADDRESS + ":" + Port.AUTH.getValue()),
+		CORE("gateway.services.core-url", BASE_ADDRESS + ":" + Port.CORE.getValue()),
+		SALE("gateway.services.sale-url", BASE_ADDRESS + ":" + Port.SALE.getValue()),
+		REPORT("gateway.services.report-url", BASE_ADDRESS + ":" + Port.REPORT.getValue());
 
-		String url;
+		String propertyKey;
+		String defaultUrl;
 	}
 
 	@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
@@ -192,7 +195,8 @@ public class GatewayConfig {
 	}
 
 	private URI buildURI(Service service, ServerRequest serverRequest) {
-		return UriComponentsBuilder.fromUriString(service.getUrl())
+		String baseUrl = environment.getProperty(service.getPropertyKey(), service.getDefaultUrl());
+		return UriComponentsBuilder.fromUriString(baseUrl)
 				.path(serverRequest.uri().getRawPath())
 				.query(serverRequest.uri().getRawQuery())
 				.build(true)

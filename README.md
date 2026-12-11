@@ -7,8 +7,9 @@
 **Hệ thống quản lý nhà thuốc theo kiến trúc hướng dịch vụ**
 
 ![Spring Boot](https://img.shields.io/badge/Spring_Boot-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
+![Spring Cloud Gateway](https://img.shields.io/badge/Spring_Cloud_Gateway-6DB33F?style=for-the-badge&logo=spring&logoColor=white)
 ![ASP.NET Core](https://img.shields.io/badge/ASP.NET_Core-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)
-![Next.js](https://img.shields.io/badge/Express.js-000000?style=for-the-badge&logo=nextdotdotjs&logoColor=white)
+![Express.js](https://img.shields.io/badge/Express.js-000000?style=for-the-badge&logo=express&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
 
 ![Status](https://img.shields.io/badge/Status-In_Development-orange)
@@ -20,55 +21,60 @@
 
 ## 📖 Introduction
 
-Hệ thống quản lý nhà thuốc được xây dựng theo kiến trúc **SOA**, gồm 4 services độc lập, hỗ trợ quản lý thuốc, kho, bán hàng, tài khoản và thống kê.
+Hệ thống quản lý nhà thuốc được xây dựng theo kiến trúc **SOA**, gồm **API Gateway** đứng trước 4 services độc lập, hỗ trợ quản lý thuốc, kho, bán hàng, tài khoản và thống kê.
 
 ## 🛠️ Tech Stack
 
-| Service           | Framework    | Responsibility                  |
-| ----------------- | ------------ | ------------------------------- |
-| 🔐 Auth Service   | Spring Boot  | Authentication & Authorization  |
-| 💊 Core Service   | ASP.NET Core | Medicine & Inventory Management |
-| 🛒 Sale Service   | Express.js   | Sales & Payment                 |
-| 📊 Report Service | FastAPI      | Statistics & Reporting          |
+| Component         | Framework            | Responsibility                                 |
+| ----------------- | -------------------- | ---------------------------------------------- |
+| 🚪 API Gateway    | Spring Cloud Gateway | Routing, JWT Verification, Rate Limiting, CORS |
+| 🔐 Auth Service   | Spring Boot          | Authentication, Token & Account Management     |
+| 💊 Core Service   | ASP.NET Core         | Medicine & Inventory Management                |
+| 🛒 Sale Service   | Express.js           | Sales & Payment                                |
+| 📊 Report Service | FastAPI              | Statistics & Reporting                         |
 
 ## 🌐 Service Ports & API Prefixes
 
-| Service           | Port   | API Prefix    |
-| ----------------- | ------ | ------------- |
-| 🔐 Auth Service   | `8080` | `/api/auth`   |
-| 💊 Core Service   | `8081` | `/api/core`   |
-| 🛒 Sale Service   | `8082` | `/api/sale`   |
-| 📊 Report Service | `8083` | `/api/report` |
+| Component         | Port   | API Prefix / Route                                            |
+| ----------------- | ------ | ------------------------------------------------------------- |
+| 🚪 API Gateway    | `7070` | `/api/auth/**`, `/api/core/**`, `/api/sale/**`, `/api/report/**` |
+| 🔐 Auth Service   | `8080` | `/api/auth`                                                   |
+| 💊 Core Service   | `8081` | `/api/core`                                                   |
+| 🛒 Sale Service   | `8082` | `/api/sale`                                                   |
+| 📊 Report Service | `8083` | `/api/report`                                                 |
 
 ## 🔄 Request Flow
 
-`Auth Service` (`:8080`) đóng vai trò là **API Gateway** (Spring Cloud Gateway) kiêm dịch vụ xác thực. Mọi request từ client đều đi qua cổng `8080` trước khi tới các service nội bộ:
+`API Gateway` (`gateway/PharmacyManagement-Gateway`, cổng `7070`) sử dụng **Spring Cloud Gateway (WebMVC)**, tách riêng khỏi `Auth Service` (`:8080`). Mọi request từ client đi qua cổng `7070` trước khi được định tuyến tới các service nội bộ:
 
 ```text
 Client
   │  HTTP Request (+ Bearer JWT)
   ▼
-Auth Service / API Gateway (:8080)
-  ├─ /api/auth/**   ──► Xử lý trực tiếp (Sign in, Sign up, Refresh Token...)
-  ├─ /api/core/**   ──► Verify JWT + Rate Limit + Gắn Header ──► Core Service (:8081)   ──┐
-  ├─ /api/sale/**   ──► Verify JWT + Rate Limit + Gắn Header ──► Sale Service (:8082)   ──┼──► PostgreSQL (Supabase)
-  └─ /api/report/** ──► Verify JWT + Rate Limit + Gắn Header ──► Report Service (:8083) ──┘
+API Gateway (:7070) — Verify JWT + Rate Limit (5 req / 20s / IP) + Header Sanitization
+  ├─ /api/auth/**   ──► Auth Service (:8080)   ──┐
+  ├─ /api/core/**   ──► Core Service (:8081)   ──┼──► PostgreSQL (Supabase)
+  ├─ /api/sale/**   ──► Sale Service (:8082)   ──┤
+  └─ /api/report/** ──► Report Service (:8083) ──┘
 ```
 
-1. **Tiếp nhận & Xác thực tại Gateway (`:8080`)**: Client gửi request kèm JWT Access Token. Gateway xác thực token và áp dụng giới hạn tần suất (`100` requests/phút theo IP cho mỗi service).
-2. **Chuẩn hóa Header & Định tuyến**: Gateway xóa các header định danh cũ từ client để tránh giả mạo, trích xuất thông tin người dùng từ JWT và gắn lại các header `X-User-Id`, `X-Username`, `X-Role`, sau đó chuyển tiếp request theo prefix (`/api/core`, `/api/sale`, `/api/report`) đến service tương ứng.
-3. **Xử lý tại Service nội bộ**: Service đích nhận request kèm thông tin định danh từ header, thực thi logic nghiệp vụ và thao tác với database PostgreSQL (Supabase).
-4. **Giao tiếp liên dịch vụ & Phản hồi**: Với các nghiệp vụ cần phối hợp dữ liệu (ví dụ **Sale Service** gọi API nội bộ `/api/internal/inventory/deduct` của **Core Service** để trừ tồn kho, hoặc **Report Service** tổng hợp dữ liệu từ Core và Sale), các service gọi trực tiếp qua HTTP API nội bộ trước khi trả response qua Gateway về cho client.
+1. **Tiếp nhận & Kiểm soát tại API Gateway (`:7070`)**: Client gửi request kèm JWT Access Token tới cổng `7070`. Gateway xử lý CORS, xác thực JWT (HS512, kiểm tra claim `type = "access"` bằng `SOA_PHARMACY_MANAGEMENT_AUTH_JWT_SIGNER_KEY`) và áp dụng giới hạn tần suất bằng Bucket4j + Caffeine (`5` requests / `20` giây theo IP cho từng service, trả về header `X-RateLimit-Remaining` và `X-Retry-After`).
+2. **Chuẩn hóa Header & Định tuyến**: Gateway xóa các header định danh cũ (`X-User-Id`, `X-Username`, `X-Role`) từ client để tránh giả mạo; với request đã xác thực JWT, Gateway trích xuất thông tin người dùng (`sub`, `username`, `role`) và gắn lại các header tương ứng trước khi chuyển tiếp theo prefix (`/api/auth`, `/api/core`, `/api/sale`, `/api/report`) đến service đích.
+3. **Xử lý tại Auth Service (`:8080`)**: `Auth Service` tiếp nhận các request `/api/auth/**` (`/signin`, `/signup`, `/signout`, `/refresh`, `/validate`, OAuth), quản lý tài khoản, phát hành/thu hồi JWT và kết nối PostgreSQL (Supabase).
+4. **Xử lý tại Service nội bộ & Giao tiếp liên dịch vụ**: Các service nghiệp vụ nhận request kèm header định danh từ Gateway, thực thi logic nghiệp vụ với database và gọi HTTP/gRPC API nội bộ khi cần phối hợp dữ liệu giữa các service trước khi trả response qua Gateway về cho client.
 
 ## 📁 Project Structure
 
 ```text
 pharmacy-management-soa/
+├── gateway/
+│   └── PharmacyManagement-Gateway/   # Spring Cloud Gateway (:7070)
 ├── services/
-│   ├── auth-service/        # Spring Boot
-│   ├── core-service/        # ASP.NET Core
-│   ├── sale-service/        # Express.js
-│   └── report-service/      # FastAPI
+│   ├── auth-service/
+│   │   └── PharmacyManagement-Auth/  # Spring Boot Auth Service (:8080)
+│   ├── core-service/                 # ASP.NET Core
+│   ├── sales-service/                # Express.js
+│   └── reporting-service/            # FastAPI
 ├── frontend/
 ├── database/
 ├── docs/
@@ -78,6 +84,7 @@ pharmacy-management-soa/
 
 ## ✨ Features
 
+- 🚪 Centralized API Gateway (Routing, JWT Verification, Rate Limiting & CORS)
 - 🔐 Authentication & Role-Based Authorization
 - 💊 Medicine & Supplier Management
 - 📦 Inventory & Batch Tracking
@@ -87,9 +94,49 @@ pharmacy-management-soa/
 
 ## 🚀 Getting Started
 
+### 1. Clone repository
+
 ```bash
 git clone https://github.com/OWNER/pharmacy-management-soa.git
 cd pharmacy-management-soa
+```
+
+### 2. Cấu hình biến môi trường
+
+Tạo file `.env` cho **Auth Service** từ file mẫu (Gateway trong Docker Compose dùng chung `SOA_PHARMACY_MANAGEMENT_AUTH_JWT_SIGNER_KEY` từ file này):
+
+```bash
+cp services/auth-service/PharmacyManagement-Auth/.env.example services/auth-service/PharmacyManagement-Auth/.env
+```
+
+Điền đầy đủ các giá trị trong `services/auth-service/PharmacyManagement-Auth/.env`:
+
+- `SOA_PHARMACY_MANAGEMENT_AUTH_SUPABASE_URL`
+- `SOA_PHARMACY_MANAGEMENT_AUTH_SUPABASE_USERNAME`
+- `SOA_PHARMACY_MANAGEMENT_AUTH_SUPABASE_PASSWORD`
+- `SOA_PHARMACY_MANAGEMENT_AUTH_JWT_SIGNER_KEY`
+
+*(Tuỳ chọn khi chạy Gateway trực tiếp ngoài Docker)*:
+
+```bash
+cp gateway/PharmacyManagement-Gateway/.env.example gateway/PharmacyManagement-Gateway/.env
+```
+
+### 3. Chạy Gateway & Auth Service với Docker Compose
+
+`docker-compose.yml` hiện khởi chạy `auth-service` (`:8080`) và `gateway` (`:7070`) trên network `pharmacy-network`. Trong Docker, Gateway tự động định tuyến `/api/auth/**` tới `http://auth-service:8080` và các service chưa container hoá còn lại tới `host.docker.internal` (có thể override qua biến `SOA_PHARMACY_MANAGEMENT_GATEWAY_*_URL`):
+
+```bash
+docker compose up --build -d
+```
+
+- **API Gateway**: `http://localhost:7070`
+- **Auth Service**: `http://localhost:8080`
+
+Dừng và gỡ containers:
+
+```bash
+docker compose down
 ```
 
 ## 👥 Team
@@ -106,7 +153,7 @@ Developed by the Pharmacy Management SOA Team.
 
 <div align="center">
 
-**Spring Boot • ASP.NET Core • Next.js • FastAPI**
+**Spring Cloud Gateway • Spring Boot • ASP.NET Core • Express.js • FastAPI**
 
 _Built for educational purposes._
 
