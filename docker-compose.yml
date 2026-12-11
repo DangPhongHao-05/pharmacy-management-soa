@@ -1,0 +1,17 @@
+services:
+  auth-service:
+    build:
+      context: ./services/auth-service/PharmacyManagement-Auth
+      dockerfile: Dockerfile
+    container_name: pharmacy-auth-service
+    ports:
+      - "8080:8080"
+    env_file:
+      - ./services/auth-service/PharmacyManagement-Auth/.env
+    restart: unless-stopped
+    networks:
+      - pharmacy-network
+
+networks:
+  pharmacy-network:
+    driver: bridge

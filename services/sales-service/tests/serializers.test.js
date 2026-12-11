@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  saleToApi,
+  saleDetailToApi,
+  paymentToApi,
+  invoiceToApi,
+} from '../src/utils/serializers.js';
+
+test('saleToApi: cent → VND và giữ nguyên trạng thái', () => {
+  const api = saleToApi({
+    id: 101,
+    subtotalCents: 30000000,
+    discountCents: 500000,
+    totalCents: 29500000,
+    creatorUserId: 7,
+    status: 'COMPLETED',
+    paymentStatus: 'PAID',
+    paidAt: '2026-12-09T05:00:00.000Z',
+    stockDeductedAt: '2026-12-09T05:00:00.000Z',
+    createdAt: '2026-12-09T04:59:00.000Z',
+  });
+
+  assert.equal(api.subtotal, 300000);
+  assert.equal(api.discountAmount, 5000);
+  assert.equal(api.totalPrice, 295000);
+  assert.equal(api.status, 'COMPLETED');
+  assert.equal(api.paymentStatus, 'PAID');
+});
+
+test('saleDetailToApi: trả cả đơn vị bán và số lượng cơ sở', () => {
+  const api = saleDetailToApi({
+    id: 1,
+    saleId: 101,
+    medicineId: 12,
+    batchId: 34,
+    medicineName: 'Paracetamol 500mg',
+    medicineUnitId: 5,
+    unitName: 'vỉ',
+    conversionFactor: 10,
+    quantity: 2,
+    quantityBase: 20,
+    unitPriceCents: 15000000,
+    lineTotalCents: 30000000,
+  });
+
+  assert.equal(api.quantity, 2);
+  assert.equal(api.quantityBase, 20);
+  assert.equal(api.conversionFactor, 10);
+  assert.equal(api.unitPrice, 150000);
+  assert.equal(api.lineTotal, 300000);
+});
+
+test('paymentToApi: tiền mặt có tiền thối, không có reference', () => {
+  const api = paymentToApi({
+    id: 5,
+    saleId: 101,
+    method: 'CASH',
+    amountCents: 29500000,
+    paymentStatus: 'PAID',
+    transactionReference: null,
+    cashReceivedCents: 30000000,
+    changeCents: 500000,
+    paidAt: '2026-12-09T05:00:00.000Z',
+    createdBy: 7,
+  });
+
+  assert.equal(api.amount, 295000);
+  assert.equal(api.cashReceived, 300000);
+  assert.equal(api.changeAmount, 5000);
+  assert.equal(api.transactionReference, null);
+});
+
+test('invoiceToApi: số hóa đơn và tổng tiền', () => {
+  const api = invoiceToApi({
+    id: 9,
+    saleId: 101,
+    invoiceNumber: 'INV-20261209-101',
+    issuedAt: '2026-12-09T05:00:00.000Z',
+    totalCents: 29500000,
+  });
+
+  assert.equal(api.invoiceNumber, 'INV-20261209-101');
+  assert.equal(api.totalAmount, 295000);
+});
+
+test('serializer: null trả null', () => {
+  assert.equal(saleToApi(null), null);
+  assert.equal(saleDetailToApi(undefined), null);
+  assert.equal(paymentToApi(null), null);
+  assert.equal(invoiceToApi(null), null);
+});
