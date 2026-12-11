@@ -27,6 +27,9 @@ builder.Services.AddScoped<ISupplierService,SupplierService>();
 builder.Services.AddScoped<IMedicineCategoryRepository, MedicineCategoryRepository>();
 builder.Services.AddScoped<IMedicineCategoryService, MedicineCategoryService>();
 
+builder.Services.AddScoped<IMedicineRepository, MedicineRepository>();
+builder.Services.AddScoped<IMedicineService, MedicineService>();
+
 var app = builder.Build();
 // Đăng ký Middleware bắt lỗi toàn cục
 app.UseMiddleware<ExceptionMiddleware>();
