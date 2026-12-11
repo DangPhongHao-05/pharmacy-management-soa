@@ -9,6 +9,7 @@ import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.thienbao.pharmacymanagementauth.constant.JwtConstant;
 import com.thienbao.pharmacymanagementauth.constant.WarningConstant;
+import com.thienbao.pharmacymanagementauth.entity.User;
 import com.thienbao.pharmacymanagementauth.exception.entity.GlobalException;
 import com.thienbao.pharmacymanagementauth.util.DateTimeUtils;
 import lombok.AccessLevel;
@@ -38,13 +39,15 @@ public class JwtService {
 
 	public String generateAccessToken(
 			Long userId,
-			String username
+			String username,
+			String role
 	) {
 		JWSHeader jwsHeader = new JWSHeader(JWSAlgorithm.HS512);
 
+		@SuppressWarnings(value = {WarningConstant.SPELL_CHECKING_INSPECTION})
 		JWTClaimsSet jwtClaimsSet = new JWTClaimsSet.Builder()
 				.subject(String.valueOf(userId))
-				.issuer("tuan.com")
+				.issuer("thienbao")
 				.issueTime(
 						new Date(
 								DateTimeUtils.currentTimestamp()
@@ -57,6 +60,7 @@ public class JwtService {
 				)
 				.jwtID(UUID.randomUUID().toString())
 				.claim(JwtConstant.CLAIM_USERNAME, username)
+				.claim(JwtConstant.CLAIM_ROLE, role)
 				.claim(JwtConstant.CLAIM_TYPE, JwtConstant.TYPE_ACCESS)
 				.build();
 
@@ -65,13 +69,15 @@ public class JwtService {
 
 	public String generateRefreshToken(
 			Long userId,
-			String username
+			String username,
+			String role
 	) {
 		JWSHeader jwsHeader = new JWSHeader(JWSAlgorithm.HS512);
 
+		@SuppressWarnings(value = {WarningConstant.SPELL_CHECKING_INSPECTION})
 		JWTClaimsSet jwtClaimsSet = new JWTClaimsSet.Builder()
 				.subject(String.valueOf(userId))
-				.issuer("tuan.com")
+				.issuer("thienbao")
 				.issueTime(
 						new Date(
 								DateTimeUtils.currentTimestamp()
@@ -84,6 +90,7 @@ public class JwtService {
 				)
 				.jwtID(UUID.randomUUID().toString())
 				.claim(JwtConstant.CLAIM_USERNAME, username)
+				.claim(JwtConstant.CLAIM_ROLE, role)
 				.claim(JwtConstant.CLAIM_TYPE, JwtConstant.TYPE_REFRESH)
 				.build();
 
@@ -188,6 +195,11 @@ public class JwtService {
 		return extractUsernameFromJwt(jwt);
 	}
 
+	public String extractRoleFromRefreshToken(String rawRefreshToken) {
+		Jwt jwt = extractJwtFromRefreshToken(rawRefreshToken);
+		return extractRoleFromJwt(jwt);
+	}
+
 	// From JWT
 
 	public String extractTokenFromJwt(Jwt jwt) {
@@ -208,6 +220,10 @@ public class JwtService {
 
 	public String extractUsernameFromJwt(Jwt jwt) {
 		return Objects.requireNonNull(jwt.getClaim("username")).toString();
+	}
+
+	public String extractRoleFromJwt(Jwt jwt) {
+		return Objects.requireNonNull(jwt.getClaim("role")).toString();
 	}
 
 	public static String extractTypeFromJwt(Jwt jwt) {

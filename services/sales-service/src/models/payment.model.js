@@ -119,12 +119,41 @@ export async function sumPaidCents(saleId, client = pool) {
 }
 
 /**
+ * Tra cứu theo transaction_reference (ví dụ orderCode của payOS).
+ * @returns {Promise<object | null>}
+ */
+export async function findByTransactionReference(transactionReference, client = pool) {
+  if (!transactionReference) return null;
+  const { rows } = await client.query(
+    `SELECT ${COLUMNS} FROM payments WHERE transaction_reference = $1 ORDER BY payment_id DESC LIMIT 1`,
+    [String(transactionReference)],
+  );
+  return mapPayment(rows[0]);
+}
+
+/**
  * @returns {Promise<object | null>}
  */
 export async function markStatus(id, paymentStatus, client = pool) {
   const { rows } = await client.query(
     `UPDATE payments SET payment_status = $2 WHERE payment_id = $1 RETURNING ${COLUMNS}`,
     [id, paymentStatus],
+  );
+  return mapPayment(rows[0]);
+}
+
+/**
+ * Đánh dấu thanh toán online đã hoàn tất và cập nhật thời điểm thanh toán thực tế.
+ * @returns {Promise<object | null>}
+ */
+export async function markPaid(id, paidAt = new Date(), client = pool) {
+  const { rows } = await client.query(
+    `UPDATE payments
+        SET payment_status = $2,
+            paid_at = $3
+      WHERE payment_id = $1
+      RETURNING ${COLUMNS}`,
+    [id, PAYMENT_STATUS.PAID, paidAt],
   );
   return mapPayment(rows[0]);
 }

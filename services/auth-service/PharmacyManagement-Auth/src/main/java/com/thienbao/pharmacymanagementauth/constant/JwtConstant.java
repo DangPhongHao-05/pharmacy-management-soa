@@ -11,6 +11,8 @@ public final class JwtConstant {
 
 	public static final String CLAIM_USERNAME = "username";
 
+	public static final String CLAIM_ROLE = "role";
+
 	public static final String CLAIM_TYPE = "type";
 
 	public static final String TYPE_ACCESS = "access";
