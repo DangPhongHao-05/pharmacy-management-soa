@@ -32,6 +32,9 @@ builder.Services.AddScoped<IMedicineCategoryService, MedicineCategoryService>();
 builder.Services.AddScoped<IInventoryRepository, InventoryRepository>();
 builder.Services.AddScoped<IInventoryService, InventoryService>();
 
+builder.Services.AddScoped<IUnitConversionRepository, UnitConversionRepository>();
+builder.Services.AddScoped<IUnitConversionService, UnitConversionService>();
+
 var app = builder.Build();
 // Đăng ký Middleware bắt lỗi toàn cục
 app.UseMiddleware<ExceptionMiddleware>();
