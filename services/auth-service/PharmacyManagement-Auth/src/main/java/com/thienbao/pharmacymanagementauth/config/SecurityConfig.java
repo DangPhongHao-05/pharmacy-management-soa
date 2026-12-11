@@ -33,11 +33,11 @@ public class SecurityConfig {
 	public SecurityFilterChain filterChain(HttpSecurity httpSecurity) {
 		httpSecurity
 				.csrf(AbstractHttpConfigurer::disable)
-//				.cors(cors -> cors
-//						.configurationSource(
-//								corsConfig.corsConfigurationSource()
-//						)
-//				)
+				.cors(cors -> cors
+						.configurationSource(
+								corsConfig.corsConfigurationSource()
+						)
+				)
 				.sessionManagement(session -> session
 						.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
 				)
