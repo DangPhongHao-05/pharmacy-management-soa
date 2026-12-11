@@ -1,4 +1,4 @@
-package com.thienbao.pharmacymanagementauth.constant;
+package com.thienbao.pharmacymanagementgateway.constant;
 
 import java.util.ArrayList;
 import java.util.List;

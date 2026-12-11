@@ -25,19 +25,13 @@ public class SecurityConfig {
 
 	CustomAuthenticationEntryPoint customAuthenticationEntryPoint;
 	CustomAccessDeniedHandler customAccessDeniedHandler;
-
-	CorsConfig corsConfig;
+	
 	JwtConfig jwtConfig;
 
 	@Bean
 	public SecurityFilterChain filterChain(HttpSecurity httpSecurity) {
 		httpSecurity
 				.csrf(AbstractHttpConfigurer::disable)
-				.cors(cors -> cors
-						.configurationSource(
-								corsConfig.corsConfigurationSource()
-						)
-				)
 				.sessionManagement(session -> session
 						.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
 				)
@@ -47,7 +41,6 @@ public class SecurityConfig {
 				)
 				.oauth2ResourceServer(oauth2 -> oauth2
 						.authenticationEntryPoint(customAuthenticationEntryPoint)
-						//.jwt(Customizer.withDefaults())
 						.jwt(jwt -> jwt
 								.decoder(
 										jwtConfig.accessTokenDecoder()
@@ -76,17 +69,6 @@ public class SecurityConfig {
 
 						.requestMatchers(HttpMethod.GET, "/api/auth/google/callback").permitAll()
 						.requestMatchers(HttpMethod.GET, "/api/auth/mezon/callback").permitAll()
-
-						/// Public
-
-						.requestMatchers("/api/public/**").permitAll()
-
-						// test
-						.requestMatchers("/**").permitAll()
-						//.requestMatchers("/api/documents/**").permitAll()
-
-						// actuator
-						.requestMatchers("/actuator/**").permitAll()
 
 						.anyRequest().authenticated()
 				);

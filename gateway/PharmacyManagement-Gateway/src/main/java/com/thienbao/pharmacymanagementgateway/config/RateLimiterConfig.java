@@ -1,4 +1,4 @@
-package com.thienbao.pharmacymanagementauth.config;
+package com.thienbao.pharmacymanagementgateway.config;
 
 import com.github.benmanes.caffeine.cache.Caffeine;
 import io.github.bucket4j.Bandwidth;

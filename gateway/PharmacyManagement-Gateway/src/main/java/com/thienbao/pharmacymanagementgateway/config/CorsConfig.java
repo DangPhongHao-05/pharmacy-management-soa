@@ -1,6 +1,6 @@
-package com.thienbao.pharmacymanagementauth.config;
+package com.thienbao.pharmacymanagementgateway.config;
 
-import com.thienbao.pharmacymanagementauth.constant.ClientConstant;
+import com.thienbao.pharmacymanagementgateway.constant.ClientConstant;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.cors.CorsConfiguration;
