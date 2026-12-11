@@ -60,4 +60,28 @@ export const env = {
   // HS256 signer key shared with auth-service (optional, see middlewares/auth.js).
   jwtSignerKey:
     process.env.SOA_PHARMACY_MANAGEMENT_SALES_JWT_SIGNER_KEY || null,
+
+  // payOS online payment gateway (optional; required only when using payOS endpoints).
+  payos: {
+    clientId:
+      process.env.SOA_PHARMACY_MANAGEMENT_SALES_PAYOS_CLIENT_ID ||
+      process.env.PAYOS_CLIENT_ID ||
+      null,
+    apiKey:
+      process.env.SOA_PHARMACY_MANAGEMENT_SALES_PAYOS_API_KEY ||
+      process.env.PAYOS_API_KEY ||
+      null,
+    checksumKey:
+      process.env.SOA_PHARMACY_MANAGEMENT_SALES_PAYOS_CHECKSUM_KEY ||
+      process.env.PAYOS_CHECKSUM_KEY ||
+      null,
+    returnUrl:
+      process.env.SOA_PHARMACY_MANAGEMENT_SALES_PAYOS_RETURN_URL ||
+      process.env.PAYOS_RETURN_URL ||
+      "http://localhost:3000/api/payments/payos/return",
+    cancelUrl:
+      process.env.SOA_PHARMACY_MANAGEMENT_SALES_PAYOS_CANCEL_URL ||
+      process.env.PAYOS_CANCEL_URL ||
+      "http://localhost:3000/api/payments/payos/cancel",
+  },
 };

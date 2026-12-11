@@ -64,4 +64,31 @@ class SalesRepository {
       'cashReceived': ?cashReceived,
     });
   }
+
+  Future<Map<String, dynamic>> createPayosPayment({
+    required int saleId,
+    double? amount,
+    String? description,
+  }) {
+    return _remote.createPayosPayment(saleId, {
+      if (amount != null) 'amount': amount,
+      if (description != null && description.isNotEmpty)
+        'description': description,
+    });
+  }
+
+  Future<Map<String, dynamic>> getPayosPaymentStatus({
+    required int saleId,
+    required int orderCode,
+  }) {
+    return _remote.getPayosPaymentStatus(saleId, orderCode);
+  }
+
+  Future<Map<String, dynamic>> cancelPayosPayment({
+    required int saleId,
+    required int orderCode,
+    String? reason,
+  }) {
+    return _remote.cancelPayosPayment(saleId, orderCode, reason: reason);
+  }
 }
