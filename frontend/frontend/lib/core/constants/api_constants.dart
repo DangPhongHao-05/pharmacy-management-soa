@@ -79,6 +79,11 @@ class ApiConstants {
   static String cancelSale(int saleId) => '/api/sales/$saleId/cancel';
   static String saleInvoice(int saleId) => '/api/sales/$saleId/invoice';
   static String salePayments(int saleId) => '/api/sales/$saleId/payments';
+  static String salePayos(int saleId) => '/api/sales/$saleId/payments/payos';
+  static String salePayosStatus(int saleId, int orderCode) =>
+      '/api/sales/$saleId/payments/payos/$orderCode';
+  static String salePayosCancel(int saleId, int orderCode) =>
+      '/api/sales/$saleId/payments/payos/$orderCode/cancel';
 
   // Placeholder Reporting Service endpoints (SRS §2.4, §4.4)
   static const String reportSummary = '/api/reports/summary';

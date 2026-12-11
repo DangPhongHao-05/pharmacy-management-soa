@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../core/utils/validators.dart';
 import '../../../core/widgets/custom_button.dart';
@@ -224,127 +226,18 @@ class _SalesPosViewState extends State<SalesPosView>
   }
 
   void _showPaymentDialog(BuildContext context, SaleModel sale) {
-    final vm = context.read<SalesViewModel>();
-    String method = 'CASH';
-    final cashCtrl =
-        TextEditingController(text: sale.totalPrice.toInt().toString());
-    final refCtrl = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-
-    showDialog(
+    showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) {
-          final cashVal = double.tryParse(cashCtrl.text.trim()) ?? 0;
-          final change = (cashVal - sale.totalPrice).clamp(0, double.infinity);
-
-          return AlertDialog(
-            title: Text('Thanh toán phiếu #${sale.id}'),
-            content: Form(
-              key: formKey,
-              child: SizedBox(
-                width: 400,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Tổng cần thu: ${sale.totalPrice.toVnd()}',
-                        style: context.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          ChoiceChip(
-                            label: const Text('Tiền mặt'),
-                            selected: method == 'CASH',
-                            onSelected: (_) =>
-                                setLocal(() => method = 'CASH'),
-                          ),
-                          ChoiceChip(
-                            label: const Text('Chuyển khoản'),
-                            selected: method == 'TRANSFER',
-                            onSelected: (_) =>
-                                setLocal(() => method = 'TRANSFER'),
-                          ),
-                          ChoiceChip(
-                            label: const Text('Thẻ'),
-                            selected: method == 'CARD',
-                            onSelected: (_) =>
-                                setLocal(() => method = 'CARD'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      if (method == 'CASH') ...[
-                        CustomTextField(
-                          controller: cashCtrl,
-                          label: 'Tiền khách đưa (₫)',
-                          keyboardType: TextInputType.number,
-                          onChanged: (_) => setLocal(() {}),
-                          validator: (v) {
-                            final val = double.tryParse(v?.trim() ?? '');
-                            if (val == null || val < sale.totalPrice) {
-                              return 'Phải >= ${sale.totalPrice.toVnd()}';
-                            }
-                            return null;
-                          },
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Tiền thối lại: ${change.toVnd()}',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ] else
-                        CustomTextField(
-                          controller: refCtrl,
-                          label: 'Mã giao dịch (Transaction Ref)',
-                          validator: (v) =>
-                              Validators.requiredField(v, label: 'Mã giao dịch'),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Để sau'),
-              ),
-              ElevatedButton(
-                onPressed: () async {
-                  if (!formKey.currentState!.validate()) return;
-                  final err = await vm.paySale(
-                    saleId: sale.id,
-                    method: method,
-                    amount: sale.totalPrice,
-                    cashReceived: method == 'CASH'
-                        ? double.parse(cashCtrl.text.trim())
-                        : null,
-                    transactionReference:
-                        method != 'CASH' ? refCtrl.text.trim() : null,
-                  );
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  if (context.mounted) {
-                    if (err != null) {
-                      context.showSnack(err, isError: true);
-                    } else {
-                      context.showSnack('Thanh toán thành công!');
-                      _showInvoiceDialog(context, sale.id);
-                    }
-                  }
-                },
-                child: const Text('Xác nhận thu tiền'),
-              ),
-            ],
-          );
+      barrierDismissible: false,
+      builder: (_) => _PaymentDialog(
+        sale: sale,
+        onPaid: () {
+          if (!context.mounted) return;
+          context.showSnack('Thanh toán thành công!');
+          _showInvoiceDialog(context, sale.id);
+        },
+        onError: (msg) {
+          if (context.mounted) context.showSnack(msg, isError: true);
         },
       ),
     );
@@ -861,6 +754,417 @@ class _InvoiceRow extends StatelessWidget {
         children: [
           Text(label, style: style),
           Text(value, style: style),
+        ],
+      ),
+    );
+  }
+}
+
+class _PaymentDialog extends StatefulWidget {
+  final SaleModel sale;
+  final VoidCallback onPaid;
+  final ValueChanged<String> onError;
+
+  const _PaymentDialog({
+    required this.sale,
+    required this.onPaid,
+    required this.onError,
+  });
+
+  @override
+  State<_PaymentDialog> createState() => _PaymentDialogState();
+}
+
+class _PaymentDialogState extends State<_PaymentDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _cashCtrl;
+  String _method = 'CASH'; // CASH | PAYOS_QR
+  bool _isSubmitting = false;
+  bool _isCreatingQr = false;
+  bool _isCheckingQr = false;
+  String? _qrError;
+  Map<String, dynamic>? _payosData;
+  Timer? _pollTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _cashCtrl = TextEditingController(
+      text: widget.sale.totalPrice.toInt().toString(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _cashCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initPayosQr() async {
+    if (_isCreatingQr || _payosData != null) return;
+    setState(() {
+      _isCreatingQr = true;
+      _qrError = null;
+    });
+    try {
+      final res = await context.read<SalesViewModel>().createPayosPayment(
+            saleId: widget.sale.id,
+            amount: widget.sale.totalPrice,
+          );
+      if (!mounted) return;
+      final payos = res['payos'] as Map<String, dynamic>?;
+      if (payos == null || payos['qrCode'] == null) {
+        setState(() {
+          _qrError = 'Không nhận được mã QR từ payOS.';
+        });
+        return;
+      }
+      setState(() {
+        _payosData = payos;
+      });
+      _startPolling();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _qrError = 'Không thể tạo mã QR payOS: $e';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isCreatingQr = false);
+      }
+    }
+  }
+
+  void _startPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => _checkQrStatus(silent: true),
+    );
+  }
+
+  Future<void> _checkQrStatus({bool silent = false}) async {
+    final orderCode = (_payosData?['orderCode'] as num?)?.toInt();
+    if (orderCode == null || _isCheckingQr) return;
+
+    if (!silent) {
+      setState(() => _isCheckingQr = true);
+    } else {
+      _isCheckingQr = true;
+    }
+
+    try {
+      final res = await context.read<SalesViewModel>().checkPayosPaymentStatus(
+            saleId: widget.sale.id,
+            orderCode: orderCode,
+          );
+      if (!mounted) return;
+
+      final payment = res['payment'] as Map<String, dynamic>?;
+      final status = payment?['paymentStatus'] as String?;
+
+      if (status == 'PAID') {
+        _pollTimer?.cancel();
+        Navigator.pop(context, true);
+        widget.onPaid();
+        return;
+      }
+
+      if (status == 'FAILED') {
+        _pollTimer?.cancel();
+        setState(() {
+          _payosData = null;
+          _qrError = 'Mã QR đã hết hạn hoặc bị hủy. Vui lòng tạo lại.';
+        });
+        return;
+      }
+
+      if (!silent) {
+        context.showSnack('Giao dịch đang chờ thanh toán...');
+      }
+    } catch (e) {
+      if (!silent && mounted) {
+        context.showSnack('Lỗi kiểm tra thanh toán: $e', isError: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isCheckingQr = false);
+      } else {
+        _isCheckingQr = false;
+      }
+    }
+  }
+
+  Future<void> _cancelQr() async {
+    final orderCode = (_payosData?['orderCode'] as num?)?.toInt();
+    _pollTimer?.cancel();
+    if (orderCode != null) {
+      try {
+        await context.read<SalesViewModel>().cancelPayosPayment(
+              saleId: widget.sale.id,
+              orderCode: orderCode,
+              reason: 'Người dùng hủy tại quầy',
+            );
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _payosData = null;
+      _qrError = null;
+    });
+  }
+
+  Future<void> _submitCash() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _isSubmitting = true);
+    final err = await context.read<SalesViewModel>().paySale(
+          saleId: widget.sale.id,
+          method: 'CASH',
+          amount: widget.sale.totalPrice,
+          cashReceived: double.parse(_cashCtrl.text.trim()),
+        );
+    if (!mounted) return;
+    Navigator.pop(context, err == null);
+    if (err != null) {
+      widget.onError(err);
+    } else {
+      widget.onPaid();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cashVal = double.tryParse(_cashCtrl.text.trim()) ?? 0;
+    final change = (cashVal - widget.sale.totalPrice).clamp(0, double.infinity);
+
+    return AlertDialog(
+      title: Text('Thanh toán phiếu #${widget.sale.id}'),
+      content: Form(
+        key: _formKey,
+        child: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Tổng cần thu: ${widget.sale.totalPrice.toVnd()}',
+                  style: context.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.primary,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ChoiceChip(
+                      avatar: const Icon(Icons.payments_outlined, size: 18),
+                      label: const Text('Tiền mặt'),
+                      selected: _method == 'CASH',
+                      onSelected: (_) {
+                        _pollTimer?.cancel();
+                        setState(() => _method = 'CASH');
+                      },
+                    ),
+                    ChoiceChip(
+                      avatar: const Icon(Icons.qr_code_2_rounded, size: 18),
+                      label: const Text('QR Online (payOS)'),
+                      selected: _method == 'PAYOS_QR',
+                      onSelected: (_) {
+                        setState(() => _method = 'PAYOS_QR');
+                        _initPayosQr();
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                if (_method == 'CASH') ...[
+                  CustomTextField(
+                    controller: _cashCtrl,
+                    label: 'Tiền khách đưa (₫)',
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setState(() {}),
+                    validator: (v) {
+                      final val = double.tryParse(v?.trim() ?? '');
+                      if (val == null || val < widget.sale.totalPrice) {
+                        return 'Phải >= ${widget.sale.totalPrice.toVnd()}';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Tiền thối lại: ${change.toVnd()}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ] else ...[
+                  _buildQrSection(context),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSubmitting
+              ? null
+              : () {
+                  _pollTimer?.cancel();
+                  Navigator.pop(context, false);
+                },
+          child: const Text('Để sau'),
+        ),
+        if (_method == 'CASH')
+          ElevatedButton(
+            onPressed: _isSubmitting ? null : _submitCash,
+            child: _isSubmitting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('Xác nhận thu tiền'),
+          )
+        else if (_payosData != null)
+          ElevatedButton.icon(
+            onPressed: _isCheckingQr ? null : () => _checkQrStatus(),
+            icon: _isCheckingQr
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.sync_rounded, size: 18),
+            label: const Text('Kiểm tra thanh toán'),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildQrSection(BuildContext context) {
+    if (_isCreatingQr) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 32),
+        child: Center(
+          child: Column(
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: 12),
+              Text('Đang tạo mã QR payOS...'),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_qrError != null) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.error.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _qrError!,
+              style: const TextStyle(color: AppColors.error),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: _initPayosQr,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('Thử tạo lại mã QR'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_payosData == null) {
+      return Center(
+        child: ElevatedButton.icon(
+          onPressed: _initPayosQr,
+          icon: const Icon(Icons.qr_code_2_rounded),
+          label: const Text('Tạo mã QR thanh toán'),
+        ),
+      );
+    }
+
+    final qrString = _payosData!['qrCode'] as String;
+    final orderCode = _payosData!['orderCode'];
+    final accountName = _payosData!['accountName'] as String?;
+    final accountNumber = _payosData!['accountNumber'] as String?;
+    final description = _payosData!['description'] as String?;
+
+    return Center(
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade300),
+            ),
+            child: QrImageView(
+              data: qrString,
+              version: QrVersions.auto,
+              size: 220,
+              backgroundColor: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Quét mã QR để thanh toán (tự động kiểm tra)',
+                style: context.textTheme.bodySmall?.copyWith(
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade100,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (accountName != null) Text('Chủ TK: $accountName'),
+                if (accountNumber != null) Text('Số TK: $accountNumber'),
+                if (description != null) Text('Nội dung: $description'),
+                Text('Mã giao dịch: $orderCode'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: _cancelQr,
+            icon: const Icon(Icons.close_rounded, size: 16),
+            label: const Text('Hủy mã QR này'),
+          ),
         ],
       ),
     );
