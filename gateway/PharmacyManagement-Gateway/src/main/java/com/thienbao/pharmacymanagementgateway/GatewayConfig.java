@@ -1,7 +1,7 @@
-package com.thienbao.pharmacymanagementauth;
+package com.thienbao.pharmacymanagementgateway;
 
-import com.thienbao.pharmacymanagementauth.config.RateLimiterConfig;
-import com.thienbao.pharmacymanagementauth.service.JwtService;
+import com.thienbao.pharmacymanagementgateway.config.RateLimiterConfig;
+import com.thienbao.pharmacymanagementgateway.service.JwtService;
 import io.github.bucket4j.ConsumptionProbe;
 import io.github.bucket4j.distributed.proxy.AsyncProxyManager;
 import lombok.AccessLevel;
@@ -44,6 +44,7 @@ public class GatewayConfig {
 	@Getter
 	@AllArgsConstructor
 	private enum Port {
+		AUTH(8080),
 		CORE(8081),
 		SALE(8082),
 		REPORT(8083);
@@ -55,6 +56,7 @@ public class GatewayConfig {
 	@Getter
 	@AllArgsConstructor
 	private enum Service {
+		AUTH(BASE_ADDRESS + ":" + Port.AUTH.getValue()),
 		CORE(BASE_ADDRESS + ":" + Port.CORE.getValue()),
 		SALE(BASE_ADDRESS + ":" + Port.SALE.getValue()),
 		REPORT(BASE_ADDRESS + ":" + Port.REPORT.getValue());
@@ -71,6 +73,14 @@ public class GatewayConfig {
 		ROLE("X-Role");
 
 		String value;
+	}
+
+	/**
+	 * /api/auth
+	 */
+	@Bean
+	public RouterFunction<ServerResponse> authRoute() {
+		return getServerResponseRouterFunction(Service.AUTH);
 	}
 
 	/**

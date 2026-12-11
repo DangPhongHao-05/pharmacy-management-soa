@@ -25,8 +25,7 @@ public class SecurityConfig {
 
 	CustomAuthenticationEntryPoint customAuthenticationEntryPoint;
 	CustomAccessDeniedHandler customAccessDeniedHandler;
-
-	CorsConfig corsConfig;
+	
 	JwtConfig jwtConfig;
 
 	@Bean
