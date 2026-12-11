@@ -20,7 +20,7 @@ services:
     ports:
       - "7070:7070"
     env_file:
-      - ./services/auth-service/PharmacyManagement-Auth/.env
+      - ./gateway/PharmacyManagement-Gateway/.env
     environment:
       SOA_PHARMACY_MANAGEMENT_GATEWAY_AUTH_URL: http://auth-service:8080
       SOA_PHARMACY_MANAGEMENT_GATEWAY_CORE_URL: http://host.docker.internal:8081

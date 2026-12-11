@@ -103,10 +103,11 @@ cd pharmacy-management-soa
 
 ### 2. Cấu hình biến môi trường
 
-Tạo file `.env` cho **Auth Service** từ file mẫu (Gateway trong Docker Compose dùng chung `SOA_PHARMACY_MANAGEMENT_AUTH_JWT_SIGNER_KEY` từ file này):
+**Auth Service** và **API Gateway** sử dụng file `.env` riêng. Tạo các file `.env` từ file mẫu:
 
 ```bash
 cp services/auth-service/PharmacyManagement-Auth/.env.example services/auth-service/PharmacyManagement-Auth/.env
+cp gateway/PharmacyManagement-Gateway/.env.example gateway/PharmacyManagement-Gateway/.env
 ```
 
 Điền đầy đủ các giá trị trong `services/auth-service/PharmacyManagement-Auth/.env`:
@@ -116,11 +117,10 @@ cp services/auth-service/PharmacyManagement-Auth/.env.example services/auth-serv
 - `SOA_PHARMACY_MANAGEMENT_AUTH_SUPABASE_PASSWORD`
 - `SOA_PHARMACY_MANAGEMENT_AUTH_JWT_SIGNER_KEY`
 
-*(Tuỳ chọn khi chạy Gateway trực tiếp ngoài Docker)*:
+Điền các giá trị trong `gateway/PharmacyManagement-Gateway/.env`:
 
-```bash
-cp gateway/PharmacyManagement-Gateway/.env.example gateway/PharmacyManagement-Gateway/.env
-```
+- `SOA_PHARMACY_MANAGEMENT_AUTH_JWT_SIGNER_KEY` *(phải trùng với key của Auth Service)*
+- `SOA_PHARMACY_MANAGEMENT_GATEWAY_AUTH_URL`, `SOA_PHARMACY_MANAGEMENT_GATEWAY_CORE_URL`, `SOA_PHARMACY_MANAGEMENT_GATEWAY_SALE_URL`, `SOA_PHARMACY_MANAGEMENT_GATEWAY_REPORT_URL` *(mặc định dùng `localhost` khi chạy ngoài Docker; trong Docker Compose sẽ tự động được override)*
 
 ### 3. Chạy Gateway & Auth Service với Docker Compose
 
