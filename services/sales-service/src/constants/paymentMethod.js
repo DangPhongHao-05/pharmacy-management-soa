@@ -7,6 +7,8 @@ export const PAYMENT_METHOD = Object.freeze({
   BANK_TRANSFER: 'BANK_TRANSFER',
   CARD: 'CARD',
   E_WALLET: 'E_WALLET',
+  // Thanh toán online qua cổng PayOS (chỉ ghi nhận qua webhook, không nhập tay).
+  PAYOS: 'PAYOS',
 });
 
 export const PAYMENT_METHODS = Object.freeze(Object.values(PAYMENT_METHOD));

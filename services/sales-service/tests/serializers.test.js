@@ -6,6 +6,7 @@ import {
   saleDetailToApi,
   paymentToApi,
   invoiceToApi,
+  paymentIntentToApi,
 } from '../src/utils/serializers.js';
 
 test('saleToApi: cent → VND và giữ nguyên trạng thái', () => {
@@ -83,6 +84,25 @@ test('invoiceToApi: số hóa đơn và tổng tiền', () => {
 
   assert.equal(api.invoiceNumber, 'INV-20261209-101');
   assert.equal(api.totalAmount, 295000);
+});
+
+test('paymentIntentToApi: orderCode = intent id, tiền cent → VND', () => {
+  const api = paymentIntentToApi({
+    id: 12,
+    saleId: 101,
+    amountCents: 29500000,
+    status: 'PENDING',
+    paymentLinkId: 'link-1',
+    checkoutUrl: 'https://pay.payos.vn/web/link-1',
+    qrCode: '000201...',
+    expiresAt: '2026-12-11T10:00:00.000Z',
+    createdAt: '2026-12-11T09:45:00.000Z',
+  });
+
+  assert.equal(api.orderCode, 12);
+  assert.equal(api.amount, 295000);
+  assert.equal(api.status, 'PENDING');
+  assert.equal(api.paymentLinkId, 'link-1');
 });
 
 test('serializer: null trả null', () => {

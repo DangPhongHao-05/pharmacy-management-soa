@@ -7,6 +7,17 @@
 > **Trạng thái (2026-12-09):** đã triển khai xong theo kế hoạch này. Báo cáo:
 > [`2026-12-09-payment-implementation.md`](../../../docs/report/2026-12-09-payment-implementation.md)
 > · [vấn đề cần lead chốt](../../../docs/report/2026-12-09-payment-open-decisions.md).
+>
+> **Cập nhật 2026-12-11 (khác so với bản gốc bên dưới):**
+> - Trừ tồn kho dùng **gRPC `InventoryGrpc/DeductStockForSale`** (`localhost:5001`), không dùng
+>   REST `POST /api/internal/inventory/deduct`. Các đoạn §1.7/§5.4 nhắc REST chỉ còn giá trị lịch sử.
+> - **G2 đã được Core giải quyết**: Core có `GET /api/UnitConversion/{medicineId}` và
+>   `POST /api/UnitConversion/convert`; service vẫn nhận `conversionFactor` từ client (chưa chuyển sang
+>   kiểm tra server-side).
+> - DB Supabase trong `.env` đã kết nối được và migration `001_payment.sql` đã áp dụng.
+> - `npm test` chạy được (`node --test`, 42 test); `coreClient.test.js` đã viết lại theo gRPC.
+> - **Thanh toán online PayOS** đã được triển khai (method `PAYOS`, bảng `payment_intents`, webhook
+>   public): xem [`payos-online-payment-report.md`](./payos-online-payment-report.md).
 
 ---
 
@@ -292,7 +303,7 @@ POST /api/sales/:id/payments
   │      ├─ due = total_price − Σ amount(PAID); 400 nếu amount ≤ 0 hoặc > due
   │      ├─ CASH: change = cashReceived − amount (≥ 0)
   │      └─ nếu amount = due:
-  │            ├─ POST {CORE}/api/internal/inventory/deduct
+  │            ├─ gRPC {CORE}:5001 InventoryGrpc/DeductStockForSale
   │            │    { saleId, userId, items: [{ medicineId, batchId, quantity: quantityBase }] }
   │            │    retry ≤ 2, timeout 5s; lỗi ⇒ throw ⇒ ROLLBACK (không ghi nhận gì)
   │            └─ INSERT payments(PAID) / UPDATE sales(payment_status, paid_at,
@@ -343,7 +354,7 @@ Response lỗi: `{ "code": "...", "message": "...", "details": {...} }`. Sửa `
 
 ### 5.8. Danh tính người thu tiền
 
-- Có `SOA_PHARMACY_MANAGEMENT_SALES_JWT_SIGNER_KEY` ⇒ verify HS256 bằng `node:crypto` (cùng khoá auth-service), lấy `sub` = userId.
+- Có `SOA_PHARMACY_MANAGEMENT_SALES_JWT_SIGNER_KEY` ⇒ verify HS512 bằng `node:crypto` (cùng khoá auth-service), lấy `sub` = userId.
 - Chưa cấu hình ⇒ fallback `x-user-id` (dev, có log cảnh báo). Thiếu cả hai ⇒ 401.
 
 ---
@@ -352,7 +363,7 @@ Response lỗi: `{ "code": "...", "message": "...", "details": {...} }`. Sửa `
 
 | Phase | Công việc | File chính | DoD |
 |---|---|---|---|
-| **P0 — Chuẩn bị** | `.env`: thêm `CORE_SERVICE_URL` (mặc định `http://localhost:5077`), `CORE_SERVICE_TIMEOUT_MS`, `JWT_SIGNER_KEY`; `"test": "node --test"` | `.env.example`, `src/config/env.js`, `package.json` | `npm start` chạy; `/health` OK |
+| **P0 — Chuẩn bị** | `.env`: thêm `CORE_SERVICE_URL` (mặc định `http://localhost:5000`), `CORE_GRPC_URL` (`localhost:5001`), `CORE_SERVICE_TIMEOUT_MS`, `JWT_SIGNER_KEY`; `"test": "node --test"` | `.env.example`, `src/config/env.js`, `package.json` | `npm start` chạy; `/health` OK |
 | **P1 — DB & constants** | Migration §5.2; `paymentMethod.js`, `paymentStatus.js` (thêm `SALE_PAYMENT_STATUS`) | `db/migrations/001_payment.sql`, `db/README.md`, `src/constants/*` | Bảng + cột mới tồn tại, CHECK hoạt động |
 | **P2 — Lỗi & tiện ích** | `AppError`, map lỗi; `money.js` (int guard); `validators.js` (unit conversion, payment); `invoiceNumber.js` | `src/errors/*`, `src/utils/*`, `src/middlewares/errorHandler.js` | Unit test P2 pass |
 | **P3 — Model** | `payment.model.js`, `invoice.model.js`; `sale.model.js` (+`findByIdForUpdate`, `updateAfterPayment`); `saleDetail.model.js` (+`quantity_base`, `unit_*`, `line_total`, `medicine_name`) | `src/models/*`, `src/models/index.js` | Ghi/đọc trong `withTransaction` OK |
