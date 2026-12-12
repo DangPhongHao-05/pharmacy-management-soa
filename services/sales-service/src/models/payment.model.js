@@ -4,7 +4,7 @@ import { parseDbAmount, toDbAmount } from '../utils/money.js';
 
 const COLUMNS =
   'payment_id, sale_id, payment_method, amount, paid_at, payment_status, transaction_reference, ' +
-  'cash_received, change_amount, idempotency_key, created_by';
+  'cash_received, change_amount, idempotency_key, created_by, payos_intent_id';
 
 function mapPayment(row) {
   if (!row) return null;
@@ -20,6 +20,9 @@ function mapPayment(row) {
     changeCents: row.change_amount === null ? null : parseDbAmount(row.change_amount),
     idempotencyKey: row.idempotency_key,
     createdBy: Number(row.created_by),
+    payosIntentId: row.payos_intent_id === null || row.payos_intent_id === undefined
+      ? null
+      : Number(row.payos_intent_id),
   };
 }
 
@@ -29,7 +32,7 @@ function mapPayment(row) {
  *   saleId: number, method: string, amountCents: number,
  *   paymentStatus?: string, transactionReference?: string|null,
  *   cashReceivedCents?: number|null, changeCents?: number|null,
- *   idempotencyKey?: string|null, createdBy: number
+ *   idempotencyKey?: string|null, payosIntentId?: number|null, createdBy: number
  * }} data
  * @param {import('pg').PoolClient | import('pg').Pool} [client]
  * @returns {Promise<object>}
@@ -44,6 +47,7 @@ export async function create(
     cashReceivedCents = null,
     changeCents = null,
     idempotencyKey = null,
+    payosIntentId = null,
     createdBy,
   },
   client = pool,
@@ -51,9 +55,9 @@ export async function create(
   const { rows } = await client.query(
     `INSERT INTO payments (
        sale_id, payment_method, amount, payment_status, transaction_reference,
-       cash_received, change_amount, idempotency_key, created_by
+       cash_received, change_amount, idempotency_key, created_by, payos_intent_id
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      RETURNING ${COLUMNS}`,
     [
       saleId,
@@ -65,6 +69,7 @@ export async function create(
       changeCents === null ? null : toDbAmount(changeCents),
       idempotencyKey,
       createdBy,
+      payosIntentId,
     ],
   );
 

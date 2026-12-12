@@ -27,9 +27,15 @@ const toPositiveInt = (value, fallback) => {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 };
 
+const port = Number(process.env.SOA_PHARMACY_MANAGEMENT_SALES_PORT ?? 3000);
+const publicUrl = (
+  process.env.SOA_PHARMACY_MANAGEMENT_SALES_PUBLIC_URL ??
+  `http://localhost:${port}`
+).replace(/\/+$/, "");
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? "development",
-  port: Number(process.env.SOA_PHARMACY_MANAGEMENT_SALES_PORT ?? 3000),
+  port,
   databaseUrl: process.env.SOA_PHARMACY_MANAGEMENT_SALES_SUPABASE_URL,
   databaseSsl: toBoolean(
     process.env.SOA_PHARMACY_MANAGEMENT_SALES_SUPABASE_SSL,
@@ -57,7 +63,20 @@ export const env = {
     true,
   ),
 
-  // HS256 signer key shared with auth-service (optional, see middlewares/auth.js).
+  // HS512 signer key shared with auth-service (optional, see middlewares/auth.js).
   jwtSignerKey:
     process.env.SOA_PHARMACY_MANAGEMENT_SALES_JWT_SIGNER_KEY || null,
+
+  // PayOS online payment (optional: thiếu khoá thì API PayOS trả 503).
+  payosClientId: process.env.PAYOS_CLIENT_ID || null,
+  payosApiKey: process.env.PAYOS_API_KEY || null,
+  payosChecksumKey: process.env.PAYOS_CHECKSUM_KEY || null,
+  payosPublicUrl: publicUrl,
+  payosReturnUrl:
+    process.env.PAYOS_RETURN_URL || `${publicUrl}/api/payos/return`,
+  payosCancelUrl:
+    process.env.PAYOS_CANCEL_URL || `${publicUrl}/api/payos/cancel`,
+  payosLinkTtlSeconds: toPositiveInt(process.env.PAYOS_LINK_TTL_SECONDS, 900),
+  payosMinAmount: toPositiveInt(process.env.PAYOS_MIN_AMOUNT, 1000),
+  payosTimeoutMs: toPositiveInt(process.env.PAYOS_TIMEOUT_MS, 10000),
 };

@@ -1,16 +1,72 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-// Đặt URL DB giả để import được config/env.js khi không có file .env (CI).
+import grpc from '@grpc/grpc-js';
+import protoLoader from '@grpc/proto-loader';
+
+// env.js bắt buộc có URL DB; đặt giá trị giả để chạy được test khi không có file .env.
 process.env.SOA_PHARMACY_MANAGEMENT_SALES_SUPABASE_URL ??=
   'postgresql://test:test@localhost:5432/test';
+process.env.SOA_PHARMACY_MANAGEMENT_SALES_CORE_SERVICE_RETRIES ??= '2';
+process.env.SOA_PHARMACY_MANAGEMENT_SALES_CORE_SERVICE_TIMEOUT_MS ??= '2000';
 
-const { deductStockForSale, getBatchesByMedicine } = await import(
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const protoPath = path.resolve(currentDir, '../src/protos/inventory.proto');
+const packageDefinition = protoLoader.loadSync(protoPath, {
+  keepCase: false,
+  longs: Number,
+  defaults: true,
+});
+const inventory = grpc.loadPackageDefinition(packageDefinition).inventory;
+
+/**
+ * Máy chủ gRPC trong tiến trình, dùng đúng proto của Core để test client
+ * mà không cần Core thật hay database.
+ */
+let handler = (_call, callback) =>
+  callback(null, { saleId: 0, success: true, deductedBatches: [] });
+let callCount = 0;
+let lastRequest = null;
+
+const server = new grpc.Server();
+server.addService(inventory.InventoryGrpc.service, {
+  DeductStockForSale(call, callback) {
+    callCount += 1;
+    lastRequest = call.request;
+    handler(call, callback);
+  },
+});
+
+const port = await new Promise((resolve, reject) => {
+  server.bindAsync('127.0.0.1:0', grpc.ServerCredentials.createInsecure(), (error, boundPort) => {
+    if (error) reject(error);
+    else resolve(boundPort);
+  });
+});
+
+// Phải đặt trước khi import client: channel gRPC được tạo ngay lúc import.
+process.env.SOA_PHARMACY_MANAGEMENT_SALES_CORE_GRPC_URL = `127.0.0.1:${port}`;
+
+const { deductStockForSale, getBatchesByMedicine, closeCoreClient } = await import(
   '../src/clients/coreService.client.js'
 );
-const { ConflictError, UpstreamError, NotFoundError } = await import(
-  '../src/errors/AppError.js'
-);
+const { ConflictError, UpstreamError } = await import('../src/errors/AppError.js');
+
+after(() => {
+  try {
+    closeCoreClient();
+  } catch {
+    // Channel đã đóng thì bỏ qua.
+  }
+  server.forceShutdown();
+});
+
+function resetRecorder() {
+  callCount = 0;
+  lastRequest = null;
+}
 
 function jsonResponse(status, payload) {
   return {
@@ -20,9 +76,9 @@ function jsonResponse(status, payload) {
   };
 }
 
-function stubFetch(handler) {
+function stubFetch(handlerFetch) {
   const original = globalThis.fetch;
-  globalThis.fetch = handler;
+  globalThis.fetch = handlerFetch;
   return () => {
     globalThis.fetch = original;
   };
@@ -30,121 +86,72 @@ function stubFetch(handler) {
 
 const items = [{ medicineId: 12, batchId: 34, quantity: 20 }];
 
-test('deductStockForSale: gửi quantity theo đơn vị cơ sở và trả kết quả Core', async () => {
-  let capturedBody = null;
+test('deductStockForSale: gửi quantity theo đơn vị cơ sở qua gRPC', async () => {
+  resetRecorder();
+  handler = (_call, callback) =>
+    callback(null, { saleId: 101, success: true, deductedBatches: [] });
 
-  const restore = stubFetch(async (_url, init) => {
-    capturedBody = JSON.parse(init.body);
-    return jsonResponse(200, { saleId: 101, success: true, deductedBatches: [] });
-  });
+  const result = await deductStockForSale({ saleId: 101, userId: 7, items });
 
-  try {
-    const result = await deductStockForSale({ saleId: 101, userId: 7, items });
-
-    assert.equal(result.success, true);
-    assert.equal(result.alreadyDeducted, false);
-    assert.equal(capturedBody.saleId, 101);
-    assert.equal(capturedBody.userId, 7);
-    assert.deepEqual(capturedBody.items, [{ medicineId: 12, batchId: 34, quantity: 20 }]);
-  } finally {
-    restore();
-  }
+  assert.equal(result.success, true);
+  assert.equal(result.alreadyDeducted, false);
+  assert.equal(callCount, 1);
+  assert.equal(lastRequest.saleId, 101);
+  assert.equal(lastRequest.userId, 7);
+  assert.deepEqual(lastRequest.items, [{ medicineId: 12, batchId: 34, quantity: 20 }]);
 });
 
-test('deductStockForSale: Core báo đã trừ trước đó thì coi như thành công (idempotent)', async () => {
-  const restore = stubFetch(async () =>
-    jsonResponse(400, {
-      statusCode: 400,
-      message: 'Đơn hàng SaleId = 101 đã được xuất kho trước đó.',
-    }),
+test('deductStockForSale: Core báo đã trừ trước đó ⇒ coi như thành công (idempotent)', async () => {
+  resetRecorder();
+  handler = (_call, callback) =>
+    callback({
+      code: grpc.status.FAILED_PRECONDITION,
+      details: 'Đơn hàng SaleId = 101 đã được xuất kho trước đó.',
+    });
+
+  const result = await deductStockForSale({ saleId: 101, userId: 7, items });
+
+  assert.equal(result.success, true);
+  assert.equal(result.alreadyDeducted, true);
+  assert.equal(callCount, 1, 'thông điệp idempotent không bị retry');
+});
+
+test('deductStockForSale: Core từ chối do hết tồn ⇒ ConflictError STOCK_REJECTED', async () => {
+  resetRecorder();
+  handler = (_call, callback) =>
+    callback({
+      code: grpc.status.FAILED_PRECONDITION,
+      details: "Lô 'L001' không đủ tồn kho (Còn: 5, Cần xuất: 20).",
+    });
+
+  await assert.rejects(
+    () => deductStockForSale({ saleId: 101, userId: 7, items }),
+    (error) => {
+      assert.ok(error instanceof ConflictError);
+      assert.equal(error.code, 'STOCK_REJECTED');
+      assert.match(error.message, /không đủ tồn kho/);
+      return true;
+    },
   );
-
-  try {
-    const result = await deductStockForSale({ saleId: 101, userId: 7, items });
-    assert.equal(result.success, true);
-    assert.equal(result.alreadyDeducted, true);
-  } finally {
-    restore();
-  }
 });
 
-test('deductStockForSale: Core từ chối do hết tồn → ConflictError STOCK_REJECTED', async () => {
-  const restore = stubFetch(async () =>
-    jsonResponse(400, {
-      statusCode: 400,
-      message: "Lô 'L001' không đủ tồn kho (Còn: 5, Cần xuất: 20).",
-    }),
+test('deductStockForSale: lỗi hệ thống Core (INTERNAL) được retry rồi trả UpstreamError', async () => {
+  resetRecorder();
+  handler = (_call, callback) =>
+    callback({ code: grpc.status.INTERNAL, details: 'Internal server error' });
+
+  await assert.rejects(
+    () => deductStockForSale({ saleId: 101, userId: 7, items }),
+    (error) => {
+      assert.ok(error instanceof UpstreamError);
+      assert.equal(error.code, 'UPSTREAM_UNAVAILABLE');
+      return true;
+    },
   );
-
-  try {
-    await assert.rejects(
-      () => deductStockForSale({ saleId: 101, userId: 7, items }),
-      (error) => {
-        assert.ok(error instanceof ConflictError);
-        assert.equal(error.code, 'STOCK_REJECTED');
-        assert.match(error.message, /không đủ tồn kho/);
-        return true;
-      },
-    );
-  } finally {
-    restore();
-  }
+  assert.equal(callCount, 3, 'mặc định retry 2 lần ⇒ 3 lần gọi');
 });
 
-test('deductStockForSale: Core 404 → NotFoundError', async () => {
-  const restore = stubFetch(async () =>
-    jsonResponse(404, { statusCode: 404, message: 'Không tìm thấy lô thuốc ID = 34.' }),
-  );
-
-  try {
-    await assert.rejects(
-      () => deductStockForSale({ saleId: 101, userId: 7, items }),
-      NotFoundError,
-    );
-  } finally {
-    restore();
-  }
-});
-
-test('deductStockForSale: Core 5xx được retry rồi trả UpstreamError', async () => {
-  let calls = 0;
-
-  const restore = stubFetch(async () => {
-    calls += 1;
-    return jsonResponse(500, { statusCode: 500, message: 'Internal server error' });
-  });
-
-  try {
-    await assert.rejects(
-      () => deductStockForSale({ saleId: 101, userId: 7, items }),
-      UpstreamError,
-    );
-    assert.equal(calls, 3, 'mặc định retry 2 lần ⇒ 3 lần gọi');
-  } finally {
-    restore();
-  }
-});
-
-test('deductStockForSale: lỗi mạng → UpstreamError UPSTREAM_UNAVAILABLE', async () => {
-  const restore = stubFetch(async () => {
-    throw new Error('ECONNREFUSED');
-  });
-
-  try {
-    await assert.rejects(
-      () => deductStockForSale({ saleId: 101, userId: 7, items }),
-      (error) => {
-        assert.ok(error instanceof UpstreamError);
-        assert.equal(error.code, 'UPSTREAM_UNAVAILABLE');
-        return true;
-      },
-    );
-  } finally {
-    restore();
-  }
-});
-
-test('getBatchesByMedicine: trả mảng lô, mảng rỗng khi Core trả null', async () => {
+test('getBatchesByMedicine: trả mảng lô từ Core REST', async () => {
   const restore = stubFetch(async (url) => {
     assert.match(url, /\/api\/inventory\/medicines\/12\/batches\?onlyInStock=true$/);
     return jsonResponse(200, [
@@ -161,7 +168,7 @@ test('getBatchesByMedicine: trả mảng lô, mảng rỗng khi Core trả null'
   }
 });
 
-test('getBatchesByMedicine: Core trả null → mảng rỗng', async () => {
+test('getBatchesByMedicine: Core trả null ⇒ mảng rỗng', async () => {
   const restore = stubFetch(async () => jsonResponse(200, null));
 
   try {

@@ -3,9 +3,16 @@ import {
   validateId,
   validatePaymentPayload,
   validateIdempotencyKey,
+  optionalText,
 } from '../utils/validators.js';
-import { saleToApi, paymentToApi, invoiceToApi } from '../utils/serializers.js';
+import {
+  saleToApi,
+  paymentToApi,
+  invoiceToApi,
+  paymentIntentToApi,
+} from '../utils/serializers.js';
 import * as paymentService from '../services/payment.service.js';
+import * as payosService from '../services/payos.service.js';
 import * as SaleModel from '../models/sale.model.js';
 
 /**
@@ -32,6 +39,49 @@ export async function createPayment(req, res) {
     sale: saleToApi(result.sale),
     invoice: invoiceToApi(result.invoice),
   });
+}
+
+/**
+ * POST /api/sales/:saleId/payments/payos — tạo link/QR thanh toán PayOS
+ * cho toàn bộ số còn phải trả. Gọi lặp khi link còn hạn sẽ trả lại link cũ.
+ */
+export async function createPayosPayment(req, res) {
+  const saleId = validateId(req.params.saleId, 'saleId');
+
+  const { intent, existing } = await payosService.createPayosPayment({
+    saleId,
+    userId: req.user.id,
+  });
+
+  res.status(existing ? 200 : 201).json(paymentIntentToApi(intent));
+}
+
+/**
+ * GET /api/sales/:saleId/payments/payos/:intentId — trạng thái link PayOS.
+ */
+export async function getPayosPayment(req, res) {
+  const saleId = validateId(req.params.saleId, 'saleId');
+  const intentId = validateId(req.params.intentId, 'intentId');
+
+  const { intent, sale } = await payosService.getPayosPayment({ saleId, intentId });
+
+  res.json({
+    ...paymentIntentToApi(intent),
+    sale: saleToApi(sale),
+  });
+}
+
+/**
+ * POST /api/sales/:saleId/payments/payos/:intentId/cancel — huỷ link PayOS.
+ */
+export async function cancelPayosPayment(req, res) {
+  const saleId = validateId(req.params.saleId, 'saleId');
+  const intentId = validateId(req.params.intentId, 'intentId');
+  const reason = optionalText(req.body?.reason, 'reason', 120);
+
+  const intent = await payosService.cancelPayosPayment({ saleId, intentId, reason });
+
+  res.json(paymentIntentToApi(intent));
 }
 
 /**

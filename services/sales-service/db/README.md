@@ -6,7 +6,8 @@
 |---|---|---|
 | `sales` | `docs/srs.md` §6.1, `docs/db-schema.md` §3.1 | Phiếu bán: Subtotal / DiscountAmount / TotalAmount / PaymentStatus / SaleStatus |
 | `sale_details` | `docs/srs.md` §6.1, `docs/db-schema.md` §3.2 | Dòng bán: lô xuất, đơn vị bán, quy đổi đơn vị cơ sở, giá tại thời điểm bán |
-| `payments` | `docs/srs.md` §6.1 | Thanh toán (1 phiếu bán – N lần thanh toán) |
+| `payments` | `docs/srs.md` §6.1 | Thanh toán đã thu (1 phiếu bán – N lần), gồm `PAYOS` |
+| `payment_intents` | Bổ sung cho PayOS — `docs/payos-online-payment-report.md` | Ý định thanh toán online: link/QR, trạng thái, hết hạn, lỗi |
 | `invoices` | `docs/srs.md` §6.1 | Hóa đơn (1 phiếu bán – 0..1 hóa đơn) |
 
 ## Chạy migration
@@ -22,6 +23,7 @@ công cụ migration tự động, không thêm dependency ngoài phạm vi).
 \d sales
 \d sale_details
 \d payments
+\d payment_intents
 \d invoices
 ```
 
@@ -33,12 +35,25 @@ Script dùng `IF NOT EXISTS` / `DROP CONSTRAINT IF EXISTS` nên **chạy lại n
 - `payments.transaction_reference` được phép `NULL` **chỉ khi** `payment_method = 'CASH'`
   (`docs/srs.md` §6.1).
 - `invoices.sale_id` có `UNIQUE` để bảo đảm quan hệ 1–0..1 (`docs/srs.md` §6.2).
+- `payments.payment_method` nhận thêm `'PAYOS'`; `payments.payos_intent_id` trỏ tới
+  `payment_intents` và có partial UNIQUE (mỗi intent chỉ sinh tối đa một payment).
+- `payment_intents` có partial UNIQUE `(sale_id) WHERE status = 'PENDING'`: mỗi phiếu chỉ có
+  tối đa một link PayOS đang chờ.
+- `orderCode` gửi PayOS chính là `payment_intents.intent_id`, không cần cột riêng.
+- `payment_intents.status`: `PENDING | PAID | PAID_UNSETTLED | UNDERPAID | CANCELLED | EXPIRED | FAILED`.
+  `PAID_UNSETTLED` = tiền đã vào nhưng chưa chốt được đơn (cần hoàn tiền thủ công).
 - Các cột không có trong tài liệu (`cash_received`, `change_amount`, `idempotency_key`,
   `created_by`, `stock_deducted_at`, `medicine_name`, `unit_name`, `conversion_factor`,
   `updated_at`) là phần bổ sung có chủ đích — xem báo cáo trong `docs/report/`.
 
 ## Trạng thái môi trường hiện tại
 
-`SOA_PHARMACY_MANAGEMENT_SALES_SUPABASE_URL` trong `.env` đang trỏ tới host không phân giải
-được DNS (`ENOTFOUND`) nên migration **chưa được áp dụng/chưa kiểm thử được trên Supabase**.
-Xem `docs/report/2026-12-09-payment-db-unreachable.md`.
+Cập nhật 2026-12-11: host trong `.env` đã phân giải được; `001_payment.sql` và
+`002_payos.sql` **đã được áp dụng** (`sales`, `sale_details`, `payments`, `payment_intents`,
+`invoices` tồn tại, đủ cột/CHECK/index; đã có giao dịch bán hoàn tất).
+Báo cáo cũ về `ENOTFOUND` (`docs/report/2026-12-09-payment-db-unreachable.md`) chỉ còn giá trị lịch sử.
+
+Migration đã được làm cứng thêm cho DB **đang có dữ liệu**: trước khi thêm `sales_amounts_check`,
+script backfill `subtotal = total_price`/`discount_amount = 0` cho phiếu cũ, và đánh dấu
+`payment_status = 'PAID'` cho các phiếu `COMPLETED` cũ. Nhờ vậy chạy lại/lần đầu trên dữ liệu cũ
+không bị rollback vì CHECK constraint.

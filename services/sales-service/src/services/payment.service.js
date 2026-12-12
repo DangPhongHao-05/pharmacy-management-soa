@@ -2,13 +2,16 @@ import { withTransaction } from '../config/db.js';
 import { ConflictError, NotFoundError } from '../errors/AppError.js';
 import { SALE_STATUS } from '../constants/saleStatus.js';
 import { SALE_PAYMENT_STATUS, PAYMENT_STATUS } from '../constants/paymentStatus.js';
+import { PAYMENT_INTENT_STATUS } from '../constants/paymentIntentStatus.js';
 import { fromCents } from '../utils/money.js';
 import * as SaleModel from '../models/sale.model.js';
 import * as SaleDetailModel from '../models/saleDetail.model.js';
 import * as PaymentModel from '../models/payment.model.js';
 import * as InvoiceModel from '../models/invoice.model.js';
+import * as PaymentIntentModel from '../models/paymentIntent.model.js';
 import * as coreService from '../clients/coreService.client.js';
 import { issueInvoice } from './invoice.service.js';
+import { cancelActivePayosIntentForSale } from './payos.service.js';
 
 /**
  * Chốt phiếu bán: trừ tồn kho theo lô (Core Service) rồi cập nhật COMPLETED + phát hành hóa đơn.
@@ -62,6 +65,22 @@ export async function settleSaleInTransaction(sale, userId, client) {
 }
 
 /**
+ * Bảo đảm Idempotency-Key đã có không thuộc về phiếu bán khác.
+ * UNIQUE chỉ đặt trên `idempotency_key`, nên nếu không kiểm tra `sale_id` thì
+ * client dùng lại key cho phiếu khác sẽ nhận dữ liệu của phiếu kia (rò rỉ dữ liệu).
+ * @param {object} payment bản ghi payments tìm theo key
+ * @param {number} saleId phiếu bán đang xử lý
+ */
+export function assertIdempotencyKeyOwnership(payment, saleId) {
+  if (payment.saleId !== saleId) {
+    throw new ConflictError('Idempotency-Key đã được dùng cho một phiếu bán khác.', {
+      code: 'IDEMPOTENCY_KEY_CONFLICT',
+      details: { saleId: payment.saleId },
+    });
+  }
+}
+
+/**
  * Ghi nhận một lần thanh toán — docs/srs.md §6.1 bảng Payments.
  *
  * Quy tắc:
@@ -77,12 +96,13 @@ export async function addPayment({ saleId, userId, payload, idempotencyKey }) {
   if (idempotencyKey) {
     const existing = await PaymentModel.findByIdempotencyKey(idempotencyKey);
     if (existing) {
+      assertIdempotencyKeyOwnership(existing, saleId);
       return buildResult(existing, true);
     }
   }
 
   try {
-    return await withTransaction(async (client) => {
+    const result = await withTransaction(async (client) => {
       const sale = await SaleModel.findByIdForUpdate(saleId, client);
 
       if (!sale) {
@@ -97,6 +117,18 @@ export async function addPayment({ saleId, userId, payload, idempotencyKey }) {
 
       if (sale.status === SALE_STATUS.COMPLETED) {
         throw new ConflictError('Phiếu bán đã hoàn tất thanh toán.', { code: 'INVALID_STATE' });
+      }
+
+      const hasUnsettledOnlinePayment = await PaymentIntentModel.existsByStatus(
+        saleId,
+        [PAYMENT_INTENT_STATUS.PAID_UNSETTLED],
+        client,
+      );
+      if (hasUnsettledOnlinePayment) {
+        throw new ConflictError(
+          'PayOS đã thu tiền nhưng đơn chưa chốt được; cần xử lý hoàn tiền trước khi thu thêm.',
+          { code: 'INVALID_STATE' },
+        );
       }
 
       const paidCents = await PaymentModel.sumPaidCents(saleId, client);
@@ -146,11 +178,23 @@ export async function addPayment({ saleId, userId, payload, idempotencyKey }) {
 
       return { payment, sale: updatedSale, invoice: null, idempotent: false };
     });
+
+    // D4: khách thu bằng phương thức khác ⇒ tự huỷ link PayOS đang chờ (best-effort,
+    // không chặn response vì PayOS có thể chậm; helper đã tự bắt lỗi).
+    void cancelActivePayosIntentForSale(
+      saleId,
+      'Khách chọn phương thức thanh toán khác',
+    );
+
+    return result;
   } catch (error) {
     // Hai request song song cùng Idempotency-Key: request sau thua ở UNIQUE → trả bản ghi thắng.
     if (error?.code === '23505' && idempotencyKey) {
       const existing = await PaymentModel.findByIdempotencyKey(idempotencyKey);
-      if (existing) return buildResult(existing, true);
+      if (existing) {
+        assertIdempotencyKeyOwnership(existing, saleId);
+        return buildResult(existing, true);
+      }
     }
     throw error;
   }
@@ -177,7 +221,7 @@ export async function listPayments(saleId) {
  * @returns {Promise<object>}
  */
 export async function cancelSale({ saleId }) {
-  return withTransaction(async (client) => {
+  const cancelledSale = await withTransaction(async (client) => {
     const sale = await SaleModel.findByIdForUpdate(saleId, client);
 
     if (!sale) {
@@ -200,6 +244,23 @@ export async function cancelSale({ saleId }) {
       );
     }
 
+    const hasUnsettledOnlinePayment = await PaymentIntentModel.existsByStatus(
+      saleId,
+      [PAYMENT_INTENT_STATUS.PAID_UNSETTLED],
+      client,
+    );
+    if (hasUnsettledOnlinePayment) {
+      throw new ConflictError(
+        'PayOS đã thu tiền nhưng đơn chưa chốt được; cần xử lý hoàn tiền trước khi hủy phiếu.',
+        { code: 'INVALID_STATE' },
+      );
+    }
+
     return SaleModel.updateStatus(saleId, SALE_STATUS.CANCELLED, client);
   });
+
+  // Huỷ link PayOS đang chờ sau khi phiếu đã CANCELLED (best-effort).
+  void cancelActivePayosIntentForSale(saleId, 'Hủy phiếu bán');
+
+  return cancelledSale;
 }

@@ -56,6 +56,26 @@ export function paymentToApi(payment) {
   };
 }
 
+/**
+ * Ý định thanh toán online. orderCode chính là id (khoá duy nhất gửi PayOS).
+ * @param {object|null} intent
+ */
+export function paymentIntentToApi(intent) {
+  if (!intent) return null;
+  return {
+    id: intent.id,
+    orderCode: intent.id,
+    saleId: intent.saleId,
+    amount: fromCents(intent.amountCents),
+    status: intent.status,
+    paymentLinkId: intent.paymentLinkId,
+    checkoutUrl: intent.checkoutUrl,
+    qrCode: intent.qrCode,
+    expiresAt: intent.expiresAt,
+    createdAt: intent.createdAt,
+  };
+}
+
 export function invoiceToApi(invoice) {
   if (!invoice) return null;
   return {

@@ -45,9 +45,29 @@ export function optionalText(value, field, maxLength) {
   return text;
 }
 
-function parseOptionalDate(value, field) {
+/** Ngày dạng YYYY-MM-DD không kèm giờ/múi giờ. */
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Asia/Saigon không có DST, luôn là UTC+7. */
+const SAIGON_OFFSET = '+07:00';
+
+/**
+ * Parse ngày lọc. Chuỗi chỉ có ngày được hiểu là ngày nghiệp vụ tại Việt Nam:
+ * `fromDate` = 00:00:00.000+07:00, `toDate` = 23:59:59.999+07:00.
+ * Nhờ vậy `toDate=YYYY-MM-DD` bao trùm hết ngày, không bị cắt ở 00:00 UTC.
+ * @param {unknown} value
+ * @param {string} field
+ * @param {{ endOfDay?: boolean }} [options]
+ * @returns {Date|null}
+ */
+function parseOptionalDate(value, field, { endOfDay = false } = {}) {
   if (value === undefined || value === null || value === '') return null;
-  const parsed = new Date(value);
+
+  const text = String(value).trim();
+  const parsed = DATE_ONLY_PATTERN.test(text)
+    ? new Date(`${text}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}${SAIGON_OFFSET}`)
+    : new Date(text);
+
   if (Number.isNaN(parsed.getTime())) {
     throw new ValidationError(`"${field}" phải là ngày hợp lệ (ISO 8601).`, { field });
   }
@@ -149,6 +169,13 @@ export function validatePaymentPayload(body) {
     throw new ValidationError(`"method" phải là một trong: ${PAYMENT_METHODS.join(', ')}.`, {
       field: 'method',
     });
+  }
+
+  if (method === PAYMENT_METHOD.PAYOS) {
+    throw new ValidationError(
+      'Phương thức PAYOS chỉ dùng qua API tạo link PayOS (/payments/payos).',
+      { field: 'method' },
+    );
   }
 
   const amountCents = toCents(body.amount, 'amount');
@@ -254,6 +281,6 @@ export function validateListQuery(query = {}) {
         ? null
         : validateId(query.creatorUserId, 'creatorUserId'),
     fromDate: parseOptionalDate(query.fromDate, 'fromDate'),
-    toDate: parseOptionalDate(query.toDate, 'toDate'),
+    toDate: parseOptionalDate(query.toDate, 'toDate', { endOfDay: true }),
   };
 }
