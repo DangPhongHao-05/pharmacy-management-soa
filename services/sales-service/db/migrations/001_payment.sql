@@ -36,6 +36,24 @@ ALTER TABLE sales
   ADD COLUMN IF NOT EXISTS stock_deducted_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS updated_at        TIMESTAMPTZ  NOT NULL DEFAULT now();
 
+-- Dữ liệu cũ: cột subtotal mới mặc định 0 sẽ vi phạm sales_amounts_check
+-- (total_price = subtotal - discount_amount) với mọi phiếu đã có total_price > 0.
+-- Coi các phiếu cũ là không giảm giá để bảo toàn total_price.
+UPDATE sales
+   SET subtotal        = total_price,
+       discount_amount = 0
+ WHERE subtotal = 0
+   AND discount_amount = 0
+   AND total_price <> 0;
+
+-- Phiếu đã COMPLETED trước khi có payment_status được coi là đã thanh toán
+-- (dùng created_at làm mốc paid_at gần đúng, không ghi đè paid_at đã có).
+UPDATE sales
+   SET payment_status = 'PAID',
+       paid_at        = COALESCE(paid_at, created_at)
+ WHERE status = 'COMPLETED'
+   AND payment_status = 'PENDING';
+
 -- PaymentStatus tách khỏi SaleStatus (srs §6.1)
 ALTER TABLE sales DROP CONSTRAINT IF EXISTS sales_payment_status_check;
 ALTER TABLE sales ADD CONSTRAINT sales_payment_status_check

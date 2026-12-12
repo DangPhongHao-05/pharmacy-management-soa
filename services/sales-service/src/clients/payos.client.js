@@ -2,122 +2,138 @@ import { PayOS, APIError, WebhookError } from '@payos/node';
 import { env } from '../config/env.js';
 import { AppError, UpstreamError, ValidationError } from '../errors/AppError.js';
 
-let cachedClient = null;
+/**
+ * Client PayOS (SDK @payos/node v2).
+ *
+ * Client được tạo lazy: nếu chưa cấu hình đủ 3 khoá thì các API thanh toán online
+ * trả 503 PAYOS_NOT_CONFIGURED, không làm hỏng luồng bán tại quầy.
+ */
+
+let payosClient = null;
 let cachedKeyFingerprint = null;
 
 /**
- * Khởi tạo (lazy) PayOS SDK client từ biến môi trường.
- * Ném 503 nếu chưa cấu hình đủ PAYOS_CLIENT_ID / PAYOS_API_KEY / PAYOS_CHECKSUM_KEY.
- * @returns {PayOS}
+ * @returns {boolean} true khi đã có đủ CLIENT_ID/API_KEY/CHECKSUM_KEY.
  */
-export function getPayosClient() {
-  const { clientId, apiKey, checksumKey } = env.payos;
-  if (!clientId || !apiKey || !checksumKey) {
+export function isPayosConfigured() {
+  return Boolean(env.payosClientId && env.payosApiKey && env.payosChecksumKey);
+}
+
+function getClient() {
+  if (!isPayosConfigured()) {
     throw new AppError(
-      'Chưa cấu hình đầy đủ thông tin kết nối payOS (PAYOS_CLIENT_ID, PAYOS_API_KEY, PAYOS_CHECKSUM_KEY).',
+      'PayOS chưa được cấu hình (PAYOS_CLIENT_ID/PAYOS_API_KEY/PAYOS_CHECKSUM_KEY).',
       { statusCode: 503, code: 'PAYOS_NOT_CONFIGURED' },
     );
   }
 
-  const fingerprint = `${clientId}:${apiKey}:${checksumKey}`;
-  if (!cachedClient || cachedKeyFingerprint !== fingerprint) {
-    cachedClient = new PayOS({ clientId, apiKey, checksumKey });
+  const fingerprint = `${env.payosClientId}:${env.payosApiKey}:${env.payosChecksumKey}`;
+  if (!payosClient || cachedKeyFingerprint !== fingerprint) {
+    payosClient = new PayOS({
+      clientId: env.payosClientId,
+      apiKey: env.payosApiKey,
+      checksumKey: env.payosChecksumKey,
+      timeout: env.payosTimeoutMs,
+      maxRetries: 1,
+    });
     cachedKeyFingerprint = fingerprint;
   }
 
-  return cachedClient;
+  return payosClient;
 }
 
 function mapPayosError(error, action) {
   if (error instanceof AppError) return error;
 
   if (error instanceof WebhookError) {
-    return new ValidationError(`Dữ liệu webhook payOS không hợp lệ: ${error.message}`, {
-      code: 'INVALID_PAYOS_WEBHOOK',
+    return new AppError('Webhook PayOS không hợp lệ hoặc sai chữ ký.', {
+      statusCode: 400,
+      code: 'INVALID_WEBHOOK_SIGNATURE',
+      cause: error,
     });
   }
 
   if (error instanceof APIError) {
     const status = error.status ?? 502;
     if (status >= 400 && status < 500) {
-      return new ValidationError(`payOS từ chối yêu cầu (${action}): ${error.message}`, {
+      return new ValidationError(`PayOS từ chối yêu cầu (${action}): ${error.message}`, {
         payosCode: error.code,
         payosDesc: error.desc,
       });
     }
-    return new UpstreamError(`payOS lỗi khi ${action}: ${error.message}`, {
+    return new UpstreamError(`PayOS lỗi khi ${action}: ${error.message}`, {
       code: 'PAYOS_UPSTREAM_ERROR',
       details: { status, payosCode: error.code, payosDesc: error.desc },
     });
   }
 
-  return new UpstreamError(`Không thể kết nối payOS khi ${action}: ${error?.message ?? 'Unknown error'}`, {
+  return new UpstreamError(`PayOS lỗi khi ${action}: ${error?.message ?? 'không xác định'}`, {
     code: 'PAYOS_UNAVAILABLE',
   });
 }
 
 /**
- * Tạo link thanh toán VietQR / payOS.
- * @param {import('@payos/node').CreatePaymentLinkRequest} payload
- * @param {PayOS} [client]
+ * Tạo link thanh toán PayOS.
+ * @param {{ orderCode: number, amountVnd: number, description: string, expiresAt?: Date }} input
+ * @returns {Promise<object>} CreatePaymentLinkResponse của PayOS
  */
-export async function createPaymentLink(payload, client = getPayosClient()) {
+export async function createPaymentLink({ orderCode, amountVnd, description, expiresAt }) {
   try {
-    return await client.paymentRequests.create(payload);
+    return await getClient().paymentRequests.create({
+      orderCode,
+      amount: amountVnd,
+      description,
+      returnUrl: env.payosReturnUrl,
+      cancelUrl: env.payosCancelUrl,
+      ...(expiresAt ? { expiredAt: Math.floor(expiresAt.getTime() / 1000) } : {}),
+    });
   } catch (error) {
     throw mapPayosError(error, 'tạo link thanh toán');
   }
 }
 
 /**
- * Lấy trạng thái link thanh toán theo orderCode hoặc paymentLinkId.
- * @param {number|string} orderCodeOrId
- * @param {PayOS} [client]
+ * Lấy thông tin link theo orderCode.
+ * @param {number} orderCode
+ * @returns {Promise<object>}
  */
-export async function getPaymentLink(orderCodeOrId, client = getPayosClient()) {
+export async function getPaymentLink(orderCode) {
   try {
-    return await client.paymentRequests.get(orderCodeOrId);
+    return await getClient().paymentRequests.get(orderCode);
   } catch (error) {
     throw mapPayosError(error, 'tra cứu link thanh toán');
   }
 }
 
 /**
- * Hủy link thanh toán trên payOS.
- * @param {number|string} orderCodeOrId
- * @param {string} [cancellationReason]
- * @param {PayOS} [client]
+ * Huỷ link thanh toán.
+ * @param {number} orderCode
+ * @param {string} [reason]
+ * @returns {Promise<object>}
  */
-export async function cancelPaymentLink(orderCodeOrId, cancellationReason, client = getPayosClient()) {
+export async function cancelPaymentLink(orderCode, reason) {
   try {
-    return await client.paymentRequests.cancel(orderCodeOrId, cancellationReason);
+    return await getClient().paymentRequests.cancel(orderCode, reason);
   } catch (error) {
-    throw mapPayosError(error, 'hủy link thanh toán');
+    throw mapPayosError(error, 'huỷ link thanh toán');
   }
 }
 
 /**
- * Xác thực chữ ký webhook từ payOS và trả về dữ liệu đã xác thực.
- * @param {import('@payos/node').Webhook} webhookBody
- * @param {PayOS} [client]
+ * Xác thực webhook PayOS. Chỉ dùng object trả về, không tin body gốc.
+ * @param {object} body body JSON đã parse từ request
+ * @returns {Promise<object>} data đã được xác thực chữ ký
  */
-export async function verifyWebhook(webhookBody, client = getPayosClient()) {
+export async function verifyPayload(body) {
   try {
-    return await client.webhooks.verify(webhookBody);
+    return await getClient().webhooks.verify(body);
   } catch (error) {
-    throw mapPayosError(error, 'xác thực webhook');
-  }
-}
-
-/**
- * Đăng ký / xác nhận webhook URL với payOS.
- * @param {string} webhookUrl
- * @param {PayOS} [client]
- */
-export async function confirmWebhook(webhookUrl, client = getPayosClient()) {
-  try {
-    return await client.webhooks.confirm(webhookUrl);
-  } catch (error) {
-    throw mapPayosError(error, 'xác nhận webhook URL');
+    // verify() chỉ dùng crypto cục bộ: mọi lỗi ở đây là payload/chữ ký sai.
+    if (error instanceof AppError) throw error;
+    throw new AppError('Webhook PayOS không hợp lệ hoặc sai chữ ký.', {
+      statusCode: 400,
+      code: 'INVALID_WEBHOOK_SIGNATURE',
+      cause: error,
+    });
   }
 }

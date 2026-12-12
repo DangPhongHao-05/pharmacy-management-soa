@@ -6,7 +6,8 @@ import payosRoutes from './payos.routes.js';
 const router = Router();
 
 router.use('/health', healthRoutes);
+// Public: webhook PayOS + trang return/cancel (không yêu cầu đăng nhập).
+router.use(payosRoutes);
 router.use('/api/sales', saleRoutes);
-router.use('/api/payments/payos', payosRoutes);
 
 export default router;

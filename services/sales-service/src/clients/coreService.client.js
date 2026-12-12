@@ -167,6 +167,13 @@ function callDeductStockGrpc(grpcRequest, timeoutMs) {
   });
 }
 
+/**
+ * Đóng kênh gRPC (dùng khi tắt service và trong test để giải phóng socket).
+ */
+export function closeCoreClient() {
+  grpcClient.close();
+}
+
 export async function deductStockForSale({ saleId, userId, items }) {
   const grpcRequest = {
     saleId,

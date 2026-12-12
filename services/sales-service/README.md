@@ -11,7 +11,7 @@ lập phiếu bán, tính tiền, thanh toán, phát hành hóa đơn, tra cứu
 
 - Node.js >= 20
 - npm
-- Core Service (inventory) đang chạy — mặc định `http://localhost:5077`
+- Core Service (inventory) đang chạy — REST mặc định `http://localhost:5000`, gRPC `localhost:5001`
 
 ## Cài đặt
 
@@ -35,14 +35,23 @@ SOA_PHARMACY_MANAGEMENT_SALES_PORT=3000
 SOA_PHARMACY_MANAGEMENT_SALES_SUPABASE_URL=postgresql://<user>:<password>@<host>:<port>/<database>
 SOA_PHARMACY_MANAGEMENT_SALES_SUPABASE_SSL=true
 
-# Core Service (trừ tồn kho, kiểm tra lô)
-SOA_PHARMACY_MANAGEMENT_SALES_CORE_SERVICE_URL=http://localhost:5077
+# Core Service (kiểm tra lô/tồn qua REST, trừ tồn kho qua gRPC)
+SOA_PHARMACY_MANAGEMENT_SALES_CORE_SERVICE_URL=http://localhost:5000
+SOA_PHARMACY_MANAGEMENT_SALES_CORE_GRPC_URL=localhost:5001
 SOA_PHARMACY_MANAGEMENT_SALES_CORE_SERVICE_TIMEOUT_MS=5000
 SOA_PHARMACY_MANAGEMENT_SALES_CORE_SERVICE_RETRIES=2
 SOA_PHARMACY_MANAGEMENT_SALES_STOCK_PRECHECK=true
 
 # Xác thực (để trống khi dev → dùng header x-user-id)
 SOA_PHARMACY_MANAGEMENT_SALES_JWT_SIGNER_KEY=
+
+# PayOS thanh toán online (để trống cả 3 khoá ⇒ endpoint PayOS trả 503)
+PAYOS_CLIENT_ID=
+PAYOS_API_KEY=
+PAYOS_CHECKSUM_KEY=
+SOA_PHARMACY_MANAGEMENT_SALES_PUBLIC_URL=http://localhost:3000
+PAYOS_LINK_TTL_SECONDS=900
+PAYOS_MIN_AMOUNT=1000
 ```
 
 > `.env` đã nằm trong `.gitignore`, không commit file này.
@@ -81,6 +90,11 @@ curl http://localhost:3000/health
 | GET | `/api/sales/:saleId` | Chi tiết phiếu bán + thanh toán + hóa đơn |
 | POST | `/api/sales/:saleId/payments` | **Ghi nhận thanh toán** (CASH / BANK_TRANSFER / CARD / E_WALLET) |
 | GET | `/api/sales/:saleId/payments` | Lịch sử thu tiền |
+| POST | `/api/sales/:saleId/payments/payos` | Tạo/trả lại link + QR PayOS cho số còn phải trả |
+| GET | `/api/sales/:saleId/payments/payos/:intentId` | Trạng thái link PayOS + phiếu bán |
+| POST | `/api/sales/:saleId/payments/payos/:intentId/cancel` | Huỷ link PayOS đang chờ |
+| POST | `/api/webhooks/payos` | **Public** — PayOS gọi khi khách trả tiền (verify chữ ký) |
+| GET | `/api/payos/return` · `/api/payos/cancel` | **Public** — trang PayOS chuyển khách về |
 | GET | `/api/sales/:saleId/invoice` | Dữ liệu in hóa đơn |
 | POST | `/api/sales/:saleId/cancel` | Hủy phiếu bán (chỉ khi chưa thu tiền) |
 
@@ -123,6 +137,21 @@ curl -X POST http://localhost:3000/api/sales/101/payments \
 Kết quả: `payments` ghi `PAID`, `sales.status = COMPLETED`, `payment_status = PAID`,
 `stock_deducted_at` được set, `invoices` có số `INV-YYYYMMDD-101`, Core đã trừ tồn đúng lô.
 
+### Ví dụ: thanh toán online PayOS
+
+```bash
+# 1) Tạo link + QR cho số còn phải trả
+curl -X POST http://localhost:3000/api/sales/101/payments/payos \
+  -H "x-user-id: 7"
+
+# 2) Trả QR/link cho khách; POS poll trạng thái
+curl http://localhost:3000/api/sales/101/payments/payos/12 -H "x-user-id: 7"
+```
+
+Kết quả bước 1 (201): `orderCode`, `checkoutUrl`, `qrCode`, `amount`, `expiresAt`, `status: "PENDING"`.
+Khi khách trả tiền, PayOS gọi `POST /api/webhooks/payos`; service tự chốt đơn (trừ kho + hóa đơn)
+và intent chuyển `PAID`.
+
 ### Ví dụ: in hóa đơn
 
 ```bash
@@ -135,11 +164,26 @@ curl http://localhost:3000/api/sales/101/invoice -H "x-user-id: 7"
 - `sales.payment_status`: `PENDING` → `PARTIAL` → `PAID` (tách khỏi SaleStatus — `docs/srs.md` §6.1).
 - Cho phép trả nhiều lần; chỉ lần thanh toán cuối mới trừ tồn và phát hành hóa đơn.
 - Không thanh toán vượt số còn phải trả (`409 PAYMENT_EXCEEDS_DUE`).
-- Lần thanh toán cuối gọi Core `POST /api/internal/inventory/deduct` **trong transaction**:
+- Lần thanh toán cuối gọi Core gRPC `InventoryGrpc/DeductStockForSale` **trong transaction**:
   Core từ chối (hết tồn / lô hết hạn) ⇒ rollback toàn bộ, trả `409 STOCK_REJECTED`.
+- `fromDate`/`toDate` của `GET /api/sales`: chuỗi chỉ có ngày (`YYYY-MM-DD`) được hiểu là
+  ngày nghiệp vụ tại Việt Nam (00:00 → 23:59:59.999, UTC+7).
 - Hủy phiếu khi đã thu tiền ⇒ `409`; hoàn tiền là nghiệp vụ ngoài phạm vi hiện tại.
 - `Idempotency-Key` (header) chống thu trùng khi client retry.
 - Số hóa đơn `INV-YYYYMMDD-<saleId>` (múi giờ Asia/Saigon), `invoices.sale_id` là UNIQUE.
+
+### Thanh toán online PayOS
+
+- `POST .../payments/payos` tạo link cho **toàn bộ số còn phải trả** của phiếu `PENDING`.
+  Gọi lại khi link còn hạn sẽ trả lại link cũ (200); link hết hạn/không lưu được URL sẽ được
+  đánh dấu `EXPIRED`/`FAILED` rồi tạo link mới.
+- `orderCode` gửi PayOS chính là `payment_intents.intent_id` (BIGSERIAL) nên duy nhất.
+- **Chỉ webhook là nguồn xác nhận thanh toán**; `returnUrl` chỉ để hiển thị, không chốt đơn.
+  Webhook được xác thực bằng `PAYOS_CHECKSUM_KEY`, idempotent theo intent.
+- Tiền về nhưng không chốt được đơn (hết tồn, phiếu đã hủy/đã xong, số tiền lệch) ⇒ intent
+  `PAID_UNSETTLED`, trả 200 để PayOS không retry, **cần hoàn tiền thủ công**.
+- Khách thu bằng phương thức khác khi đang có link PayOS ⇒ service tự huỷ link (best-effort).
+- Huỷ phiếu đang có `PAID_UNSETTLED` bị chặn để tránh mất dấu khoản tiền đã thu.
 
 ## Mã lỗi
 
@@ -151,8 +195,20 @@ curl http://localhost:3000/api/sales/101/invoice -H "x-user-id: 7"
 | 404 | `NOT_FOUND` | Không tìm thấy phiếu bán / hóa đơn / lô |
 | 409 | `INVALID_STATE` | Phiếu đã hủy/đã xong, hủy phiếu đã thu tiền, chưa có hóa đơn |
 | 409 | `PAYMENT_EXCEEDS_DUE` | Thanh toán vượt số còn phải trả |
+| 409 | `IDEMPOTENCY_KEY_CONFLICT` | `Idempotency-Key` đã dùng cho phiếu bán khác |
+| 409 | `PAYMENT_INTENT_PENDING` | Link PayOS đang được khởi tạo, thử lại sau vài giây |
+| 400 | `INVALID_WEBHOOK_SIGNATURE` | Webhook PayOS sai chữ ký/thiếu dữ liệu |
+| 503 | `PAYOS_NOT_CONFIGURED` | Chưa cấu hình đủ 3 khoá PayOS |
+| 502 | `PAYOS_UNAVAILABLE` | Không gọi được API PayOS |
 | 409 | `STOCK_REJECTED` | Core từ chối: hết tồn / lô hết hạn / lô không thuộc thuốc |
+| 409 | `DUPLICATE_RECORD` | Vi phạm ràng buộc UNIQUE (mã PostgreSQL 23505) |
+| 409 | `INVALID_REFERENCE` | Vi phạm khóa ngoại (mã PostgreSQL 23503) |
+| 409 | `CONFLICT_RETRY` | Xung đột giao dịch, client có thể thử lại (mã PostgreSQL 40001) |
+| 400 | `CONSTRAINT_VIOLATION` | Vi phạm CHECK constraint (mã PostgreSQL 23514) |
+| 400 | `INVALID_INPUT_SYNTAX` | Dữ liệu sai định dạng (mã PostgreSQL 22P02) |
+| 413 | `PAYLOAD_TOO_LARGE` | Body vượt quá giới hạn của Express |
 | 502 | `UPSTREAM_UNAVAILABLE` | Không gọi được Core Service |
+| 500 | `INTERNAL_ERROR` | Lỗi không lường trước (đã log phía server) |
 
 ## Cấu trúc (MVC)
 
@@ -162,11 +218,13 @@ src/
 │   ├── env.js                      # Load & validate biến môi trường
 │   └── db.js                       # PostgreSQL pool + withTransaction()
 ├── clients/
-│   └── coreService.client.js       # Gọi Core: kiểm tra lô, tra thuốc, trừ tồn kho
+│   ├── coreService.client.js       # Gọi Core: kiểm tra lô, tra thuốc, trừ tồn kho (gRPC)
+│   └── payos.client.js             # PayOS: tạo/huỷ link, verify webhook
 ├── constants/
 │   ├── saleStatus.js               # PENDING | COMPLETED | CANCELLED
 │   ├── paymentStatus.js            # PaymentStatus của Sales và của Payments
-│   └── paymentMethod.js            # CASH | BANK_TRANSFER | CARD | E_WALLET
+│   ├── paymentIntentStatus.js      # Trạng thái payment_intents (PayOS)
+│   └── paymentMethod.js            # CASH | BANK_TRANSFER | CARD | E_WALLET | PAYOS
 ├── errors/
 │   └── AppError.js                 # ValidationError / NotFoundError / ConflictError / UpstreamError
 ├── middlewares/
@@ -177,24 +235,30 @@ src/
 │   ├── sale.model.js               # sales (+ FOR UPDATE, cập nhật sau thanh toán)
 │   ├── saleDetail.model.js         # sale_details (+ đơn vị bán, quy đổi, line_total)
 │   ├── payment.model.js            # payments
+│   ├── paymentIntent.model.js      # payment_intents (PayOS)
 │   └── invoice.model.js            # invoices
 ├── services/
 │   ├── checkout.service.js         # Lập phiếu: quy đổi, pre-check tồn, tính tiền
 │   ├── payment.service.js          # Ghi nhận thanh toán, chốt đơn, hủy phiếu
+│   ├── payos.service.js            # Tạo/huỷ/tra cứu link PayOS
+│   ├── payosWebhook.service.js     # Xác thực webhook → chốt đơn
 │   ├── invoice.service.js          # Phát hành hóa đơn, dữ liệu in
 │   └── sale.service.js             # Truy vấn phiếu bán
 ├── controllers/
 │   ├── sale.controller.js
 │   ├── payment.controller.js
+│   ├── payosWebhook.controller.js
 │   └── health.controller.js
 ├── routes/
-│   ├── index.js                    # /health, /api/sales
+│   ├── index.js                    # /health, /api/sales, PayOS public
 │   ├── sale.routes.js
-│   └── payment.routes.js
+│   ├── payment.routes.js
+│   └── payos.routes.js             # webhook + trang return/cancel (public)
 ├── utils/
 │   ├── money.js                    # Tiền dạng cent, tránh sai số dấu phẩy động
 │   ├── validators.js               # Validate payload/query
 │   ├── serializers.js              # cent → VND khi trả JSON
+│   ├── payos.js                    # Mô tả đơn + validate amount PayOS
 │   ├── invoiceNumber.js            # INV-YYYYMMDD-<saleId>
 │   └── asyncHandler.js
 ├── app.js
@@ -207,10 +271,13 @@ src/
 ## Kiểm thử
 
 ```bash
-npm test                                   # unit test (node:test)
+npm test                                   # toàn bộ unit test (node --test, không cần DB)
 node scripts/smoke-api.mjs                 # smoke test HTTP khi service đang chạy
 BASE_URL=http://localhost:3999 node scripts/smoke-api.mjs
 ```
+
+`tests/coreClient.test.js` dựng một gRPC server trong tiến trình từ `src/protos/inventory.proto`,
+nên kiểm thử được cả đường trừ kho thật mà không cần Core chạy.
 
 Nếu môi trường chặn `node --test` spawn tiến trình con (`spawn EPERM` trong sandbox),
 chạy từng file:
@@ -220,10 +287,12 @@ node tests/money.test.js
 node tests/validators.test.js
 node tests/invoiceNumber.test.js
 node tests/serializers.test.js
+node tests/paymentService.test.js
+node tests/payos.test.js
 node tests/coreClient.test.js
 ```
 
 ## Báo cáo
 
-Các vấn đề phát hiện trong quá trình làm (mâu thuẫn tài liệu, thiếu API phía Core, môi trường DB)
-được ghi tại `docs/report/` ở thư mục gốc repo.
+- Báo cáo tính năng thanh toán online: [`docs/payos-online-payment-report.md`](docs/payos-online-payment-report.md).
+- Các vấn đề liên service (gateway, Core, frontend, schema) được ghi tại `docs/report/` ở thư mục gốc repo.
