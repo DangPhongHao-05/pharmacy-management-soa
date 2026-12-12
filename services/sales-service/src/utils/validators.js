@@ -257,3 +257,67 @@ export function validateListQuery(query = {}) {
     toDate: parseOptionalDate(query.toDate, 'toDate'),
   };
 }
+
+function validateOptionalHttpUrl(value, field) {
+  if (value === undefined || value === null || value === '') return null;
+  const text = String(value).trim();
+  let parsed;
+  try {
+    parsed = new URL(text);
+  } catch {
+    throw new ValidationError(`"${field}" phải là URL hợp lệ.`, { field });
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    throw new ValidationError(`"${field}" phải dùng giao thức http hoặc https.`, { field });
+  }
+  return text;
+}
+
+/**
+ * Body của POST /api/sales/:saleId/payments/payos.
+ * @param {unknown} body
+ */
+export function validatePayosCreatePayload(body = {}) {
+  const payload = body === undefined || body === null ? {} : body;
+  if (typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new ValidationError('Body phải là JSON object.');
+  }
+
+  let amountCents = null;
+  if (payload.amount !== undefined && payload.amount !== null && payload.amount !== '') {
+    amountCents = toCents(payload.amount, 'amount');
+    if (amountCents <= 0) {
+      throw new ValidationError('"amount" phải lớn hơn 0.', { field: 'amount' });
+    }
+    if (amountCents % 100 !== 0) {
+      throw new ValidationError('payOS chỉ hỗ trợ số tiền nguyên VND (không có phần thập phân).', {
+        field: 'amount',
+      });
+    }
+  }
+
+  const description = optionalText(payload.description, 'description', 25);
+  const returnUrl = validateOptionalHttpUrl(payload.returnUrl, 'returnUrl');
+  const cancelUrl = validateOptionalHttpUrl(payload.cancelUrl, 'cancelUrl');
+
+  let expiredAt = null;
+  if (payload.expiredAt !== undefined && payload.expiredAt !== null && payload.expiredAt !== '') {
+    expiredAt = validateId(payload.expiredAt, 'expiredAt');
+  }
+
+  return {
+    amountCents,
+    description,
+    returnUrl,
+    cancelUrl,
+    expiredAt,
+  };
+}
+
+/**
+ * Validate orderCode của payOS (số nguyên dương).
+ * @param {unknown} value
+ */
+export function validateOrderCode(value) {
+  return validateId(value, 'orderCode');
+}
