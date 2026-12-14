@@ -2,10 +2,10 @@ package com.thienbao.pharmacymanagementauth.config;
 
 import com.thienbao.pharmacymanagementauth.custom.CustomAccessDeniedHandler;
 import com.thienbao.pharmacymanagementauth.custom.CustomAuthenticationEntryPoint;
+import com.thienbao.pharmacymanagementauth.security.filter.GatewayRoleAuthenticationFilter;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
-import org.springframework.boot.security.autoconfigure.web.servlet.PathRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -14,6 +14,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
@@ -25,7 +26,8 @@ public class SecurityConfig {
 
 	CustomAuthenticationEntryPoint customAuthenticationEntryPoint;
 	CustomAccessDeniedHandler customAccessDeniedHandler;
-	
+	GatewayRoleAuthenticationFilter gatewayRoleAuthenticationFilter;
+
 	JwtConfig jwtConfig;
 
 	@Bean
@@ -47,6 +49,7 @@ public class SecurityConfig {
 								)
 						)
 				)
+				.addFilterAfter(gatewayRoleAuthenticationFilter, BearerTokenAuthenticationFilter.class)
 				.authorizeHttpRequests(authorize -> authorize
 
 						/// AuthController
@@ -58,6 +61,13 @@ public class SecurityConfig {
 
 						.requestMatchers(HttpMethod.GET, "/api/auth/user").authenticated()
 						.requestMatchers(HttpMethod.GET, "/api/auth/state").authenticated()
+						.requestMatchers(HttpMethod.GET, "/api/auth/instance").permitAll()
+
+						/// UserController
+
+						.requestMatchers(HttpMethod.GET, "/api/auth/users").authenticated()
+						.requestMatchers(HttpMethod.PATCH, "/api/auth/users/*/lock").authenticated()
+						.requestMatchers(HttpMethod.PATCH, "/api/auth/users/*/unlock").authenticated()
 
 						/// OAuthController
 

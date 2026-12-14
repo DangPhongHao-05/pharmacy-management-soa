@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
 import org.jspecify.annotations.NonNull;
 import org.springframework.cloud.gateway.server.mvc.common.MvcUtils;
+import org.springframework.cloud.gateway.server.mvc.filter.LoadBalancerFilterFunctions;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -36,47 +37,6 @@ import static org.springframework.web.servlet.function.RequestPredicates.path;
 @RequiredArgsConstructor
 @Configuration
 public class GatewayConfig {
-
-	JwtService jwtService;
-	Environment environment;
-
-	public static final String BASE_ADDRESS = "http://localhost";
-
-	@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
-	@Getter
-	@AllArgsConstructor
-	private enum Port {
-		AUTH(8080),
-		CORE(8081),
-		SALE(8082),
-		REPORT(8083);
-
-		int value;
-	}
-
-	@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
-	@Getter
-	@AllArgsConstructor
-	private enum Service {
-		AUTH("gateway.services.auth-url", BASE_ADDRESS + ":" + Port.AUTH.getValue()),
-		CORE("gateway.services.core-url", BASE_ADDRESS + ":" + Port.CORE.getValue()),
-		SALE("gateway.services.sale-url", BASE_ADDRESS + ":" + Port.SALE.getValue()),
-		REPORT("gateway.services.report-url", BASE_ADDRESS + ":" + Port.REPORT.getValue());
-
-		String propertyKey;
-		String defaultUrl;
-	}
-
-	@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
-	@Getter
-	@AllArgsConstructor
-	private enum Header {
-		USER_ID("X-User-Id"),
-		USERNAME("X-Username"),
-		ROLE("X-Role");
-
-		String value;
-	}
 
 	/**
 	 * /api/auth
@@ -110,10 +70,73 @@ public class GatewayConfig {
 		return getServerResponseRouterFunction(Service.REPORT);
 	}
 
+	JwtService jwtService;
+	Environment environment;
+
+	public static final String BASE_ADDRESS = "http://localhost";
+
+	@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+	@Getter
+	@AllArgsConstructor
+	private enum Port {
+		AUTH(8100),
+		CORE(8200),
+		SALE(8300),
+		REPORT(8400);
+
+		int value;
+	}
+
+	@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+	@Getter
+	@AllArgsConstructor
+	private enum Service {
+		AUTH(
+				"gateway.services.auth-url",
+				BASE_ADDRESS + ":" + Port.AUTH.getValue(),
+				"PharmacyManagement-Auth",
+				true
+		),
+		CORE(
+				"gateway.services.core-url",
+				BASE_ADDRESS + ":" + Port.CORE.getValue(),
+				"PharmacyManagement-Core",
+				false
+		),
+		SALE(
+				"gateway.services.sale-url",
+				BASE_ADDRESS + ":" + Port.SALE.getValue(),
+				"PharmacyManagement-Sale",
+				false
+		),
+		REPORT(
+				"gateway.services.report-url",
+				BASE_ADDRESS + ":" + Port.REPORT.getValue(),
+				"PharmacyManagement-Report",
+				false
+		);
+
+		String propertyKey;
+		String defaultUrl;
+		String nameForEureka;
+		boolean loadBalanced;
+	}
+
+	@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+	@Getter
+	@AllArgsConstructor
+	private enum Header {
+		USER_ID("X-User-Id"),
+		USERNAME("X-Username"),
+		ROLE("X-Role");
+
+		String value;
+	}
+
 	@NonNull
 	private RouterFunction<ServerResponse> getServerResponseRouterFunction(Service service) {
 		String name = service.name().toLowerCase(Locale.ROOT);
-		return route(name)
+		var builder = route(name)
 				.route(
 						path("/api/" + name + "/**"), http()
 				)
@@ -123,8 +146,15 @@ public class GatewayConfig {
 					MvcUtils.setRequestUrl(newServerRequest, targetUri);
 					return newServerRequest;
 				})
-				.filter(rateLimitFilter(service))
-				.build();
+				.filter(rateLimitFilter(service));
+
+//		if (service.isLoadBalanced()) {
+//			builder.filter(
+//					LoadBalancerFilterFunctions.lb(service.getNameForEureka())
+//			);
+//		}
+
+		return builder.build();
 	}
 
 	@SuppressWarnings("unchecked")
