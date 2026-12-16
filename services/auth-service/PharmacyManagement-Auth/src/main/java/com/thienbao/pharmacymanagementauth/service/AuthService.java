@@ -153,9 +153,14 @@ public class AuthService {
 		refreshTokenService.throwIfIsRevoked(jti);
 		refreshTokenService.throwIfIsExpired(jti);
 
+		Long userId = jwtService.extractUserIdFromRefreshToken(rawRefreshToken);
+		User user = userService.findByUserIdOrThrow(userId);
+		if (user.getStatus() != User.Status.ACTIVE) {
+			throw new GlobalException(GlobalException.Type.FORBIDDEN, "User account is locked");
+		}
+
 		refreshTokenService.revokeByJti(jti);
 
-		Long userId = jwtService.extractUserIdFromRefreshToken(rawRefreshToken);
 		String username = jwtService.extractUsernameFromRefreshToken(rawRefreshToken);
 		String role = jwtService.extractRoleFromRefreshToken(rawRefreshToken);
 

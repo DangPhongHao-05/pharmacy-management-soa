@@ -1,6 +1,5 @@
 package com.thienbao.pharmacymanagementauth.dto.response;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
@@ -14,11 +13,12 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.FieldDefaults;
 
-import java.time.Instant;
-
 @JsonPropertyOrder(value = {
 		"id",
-		"username"
+		"displayName",
+		"username",
+		"role",
+		"status"
 })
 @JsonInclude(value = JsonInclude.Include.NON_NULL)
 @FieldDefaults(level = AccessLevel.PRIVATE)
@@ -33,7 +33,16 @@ public class UserResponseDto {
 	@JsonProperty(value = "id")
 	Long id;
 
+	@JsonProperty(value = "displayName")
+	String displayName;
+
 	@JsonProperty(value = "username")
 	String username;
+
+	@JsonProperty(value = "role")
+	User.Role role;
+
+	@JsonProperty(value = "status")
+	User.Status status;
 
 }

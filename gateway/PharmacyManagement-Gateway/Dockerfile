@@ -26,6 +26,6 @@ COPY --from=build /app/app.jar app.jar
 RUN chown appuser:appgroup app.jar
 USER appuser
 
-EXPOSE 7070
+EXPOSE 8000
 
 ENTRYPOINT ["java", "-jar", "app.jar"]

@@ -34,6 +34,10 @@ dependencies {
     implementation("com.bucket4j:bucket4j_jdk17-caffeine")
     implementation("com.github.ben-manes.caffeine:caffeine")
 
+    implementation("org.springframework.cloud:spring-cloud-starter-loadbalancer")
+
+    implementation("org.springframework.cloud:spring-cloud-starter-netflix-eureka-client")
+
     implementation("org.projectlombok:lombok")
     implementation("org.mapstruct:mapstruct:1.6.3")
 

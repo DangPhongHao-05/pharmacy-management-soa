@@ -1,6 +1,7 @@
 package com.thienbao.pharmacymanagementauth.service;
 
 import com.thienbao.pharmacymanagementauth.dto.request.SignUpRequestDto;
+import com.thienbao.pharmacymanagementauth.dto.response.UserResponseDto;
 import com.thienbao.pharmacymanagementauth.entity.User;
 import com.thienbao.pharmacymanagementauth.exception.entity.GlobalException;
 import com.thienbao.pharmacymanagementauth.mapper.UserMapper;
@@ -12,6 +13,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
@@ -54,6 +56,45 @@ public class UserService {
 		user.setPasswordHash(passwordEncoder.encode(newPassword));
 
 		save(user);
+	}
+
+	@Transactional(readOnly = true)
+	public List<UserResponseDto> getAllUsers(User.Role role, User.Status status) {
+		List<User> users;
+		if (role != null && status != null) {
+			users = userRepository.findAllByRoleAndStatus(role, status);
+		} else if (role != null) {
+			users = userRepository.findAllByRole(role);
+		} else if (status != null) {
+			users = userRepository.findAllByStatus(status);
+		} else {
+			users = userRepository.findAll();
+		}
+		return userMapper.toUserResponseDtoList(users);
+	}
+
+	@Transactional
+	public UserResponseDto lockUser(Long userId, Long currentUserId) {
+		if (userId.equals(currentUserId)) {
+			throw new GlobalException(GlobalException.Type.INVALID_REQUEST, "Cannot lock your own account");
+		}
+		return updateUserStatus(userId, User.Status.INACTIVE, "User account is already locked");
+	}
+
+	@Transactional
+	public UserResponseDto unlockUser(Long userId) {
+		return updateUserStatus(userId, User.Status.ACTIVE, "User account is already active");
+	}
+
+	private UserResponseDto updateUserStatus(Long userId, User.Status targetStatus, String alreadyInStateMessage) {
+		User user = findByUserIdOrThrow(userId);
+		if (user.getStatus() == targetStatus) {
+			throw new GlobalException(GlobalException.Type.INVALID_REQUEST, alreadyInStateMessage);
+		}
+
+		user.setStatus(targetStatus);
+		User savedUser = save(user);
+		return userMapper.toUserResponseDto(savedUser);
 	}
 
 	@Transactional
