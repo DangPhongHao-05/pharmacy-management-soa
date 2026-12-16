@@ -30,6 +30,37 @@ services:
     networks:
       - pharmacy-network
 
+  core-service:
+    build:
+      context: ./services/core-service/Core_Service/Core_Service
+      dockerfile: Dockerfile
+    container_name: pharmacy-core-service
+    ports:
+      - "8200:8200"
+      - "5001:5001"
+    restart: unless-stopped
+    networks:
+      - pharmacy-network
+
+  sales-service:
+    build:
+      context: ./services/sales-service
+      dockerfile: Dockerfile
+    container_name: pharmacy-sales-service
+    ports:
+      - "8300:8300"
+    env_file:
+      - ./services/sales-service/.env
+    environment:
+      SOA_PHARMACY_MANAGEMENT_SALES_PORT: 8300
+      SOA_PHARMACY_MANAGEMENT_SALES_CORE_SERVICE_URL: http://core-service:8200
+      SOA_PHARMACY_MANAGEMENT_SALES_CORE_GRPC_URL: core-service:5001
+    depends_on:
+      - core-service
+    restart: unless-stopped
+    networks:
+      - pharmacy-network
+
   gateway:
     build:
       context: ./gateway/PharmacyManagement-Gateway
@@ -42,14 +73,16 @@ services:
     environment:
       SOA_PHARMACY_MANAGEMENT_EUREKA_URL: http://eureka-server:8761/eureka/
       SOA_PHARMACY_MANAGEMENT_GATEWAY_AUTH_URL: http://auth-service:8100
-      SOA_PHARMACY_MANAGEMENT_GATEWAY_CORE_URL: http://host.docker.internal:8200
-      SOA_PHARMACY_MANAGEMENT_GATEWAY_SALE_URL: http://host.docker.internal:8300
+      SOA_PHARMACY_MANAGEMENT_GATEWAY_CORE_URL: http://core-service:8200
+      SOA_PHARMACY_MANAGEMENT_GATEWAY_SALE_URL: http://sales-service:8300
       SOA_PHARMACY_MANAGEMENT_GATEWAY_REPORT_URL: http://host.docker.internal:8400
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
       - eureka-server
       - auth-service
+      - core-service
+      - sales-service
     restart: unless-stopped
     networks:
       - pharmacy-network

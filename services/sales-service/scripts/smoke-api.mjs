@@ -2,7 +2,7 @@
  * Smoke test HTTP cho sales-service (không cần test framework, không cần DB cho
  * các kịch bản validate). Chạy khi service đã được start:
  *
- *   node scripts/smoke-api.mjs                       # http://localhost:3000
+ *   node scripts/smoke-api.mjs                       # http://localhost:8300
  *   BASE_URL=http://localhost:3999 node scripts/smoke-api.mjs
  *
  * Script chỉ kiểm tra các nhánh KHÔNG cần database (auth, validate, 404).
@@ -10,7 +10,7 @@
  * nếu /health báo "db": "down".
  */
 
-const BASE_URL = (process.env.BASE_URL ?? 'http://localhost:3000').replace(/\/+$/, '');
+const BASE_URL = (process.env.BASE_URL ?? 'http://localhost:8300').replace(/\/+$/, '');
 
 const scenarios = [];
 const results = [];
@@ -21,43 +21,43 @@ function scenario(name, options) {
 
 const identity = { 'x-user-id': '7' };
 
-scenario('GET /api/sales không có danh tính → 401', {
+scenario('GET /api/sale/sales không có danh tính → 401', {
   method: 'GET',
-  path: '/api/sales',
+  path: '/api/sale/sales',
   expectStatus: 401,
   expectCode: 'UNAUTHORIZED',
 });
 
-scenario('POST /api/sales items rỗng → 400', {
+scenario('POST /api/sale/sales items rỗng → 400', {
   method: 'POST',
-  path: '/api/sales',
+  path: '/api/sale/sales',
   headers: { ...identity, 'content-type': 'application/json' },
   body: { items: [] },
   expectStatus: 400,
   expectCode: 'VALIDATION_ERROR',
 });
 
-scenario('POST /api/sales JSON hỏng → 400 INVALID_JSON', {
+scenario('POST /api/sale/sales JSON hỏng → 400 INVALID_JSON', {
   method: 'POST',
-  path: '/api/sales',
+  path: '/api/sale/sales',
   headers: { ...identity, 'content-type': 'application/json' },
   rawBody: '{items:[]}',
   expectStatus: 400,
   expectCode: 'INVALID_JSON',
 });
 
-scenario('POST /api/sales quantity = 0 → 400', {
+scenario('POST /api/sale/sales quantity = 0 → 400', {
   method: 'POST',
-  path: '/api/sales',
+  path: '/api/sale/sales',
   headers: { ...identity, 'content-type': 'application/json' },
   body: { items: [{ medicineId: 1, batchId: 2, quantity: 0, unitPrice: 1000 }] },
   expectStatus: 400,
   expectCode: 'VALIDATION_ERROR',
 });
 
-scenario('POST /api/sales conversionFactor = 0 → 400', {
+scenario('POST /api/sale/sales conversionFactor = 0 → 400', {
   method: 'POST',
-  path: '/api/sales',
+  path: '/api/sale/sales',
   headers: { ...identity, 'content-type': 'application/json' },
   body: {
     items: [
@@ -68,9 +68,9 @@ scenario('POST /api/sales conversionFactor = 0 → 400', {
   expectCode: 'VALIDATION_ERROR',
 });
 
-scenario('GET /api/sales/abc → 400', {
+scenario('GET /api/sale/sales/abc → 400', {
   method: 'GET',
-  path: '/api/sales/abc',
+  path: '/api/sale/sales/abc',
   headers: identity,
   expectStatus: 400,
   expectCode: 'VALIDATION_ERROR',
@@ -86,7 +86,7 @@ scenario('GET /api/khong-ton-tai → 404', {
 
 scenario('POST payment phương thức lạ → 400', {
   method: 'POST',
-  path: '/api/sales/1/payments',
+  path: '/api/sale/sales/1/payments',
   headers: { ...identity, 'content-type': 'application/json' },
   body: { method: 'BITCOIN', amount: 1000 },
   expectStatus: 400,
@@ -95,7 +95,7 @@ scenario('POST payment phương thức lạ → 400', {
 
 scenario('POST payment chuyển khoản thiếu reference → 400', {
   method: 'POST',
-  path: '/api/sales/1/payments',
+  path: '/api/sale/sales/1/payments',
   headers: { ...identity, 'content-type': 'application/json' },
   body: { method: 'BANK_TRANSFER', amount: 1000 },
   expectStatus: 400,
@@ -104,7 +104,7 @@ scenario('POST payment chuyển khoản thiếu reference → 400', {
 
 scenario('POST payment amount = 0 → 400', {
   method: 'POST',
-  path: '/api/sales/1/payments',
+  path: '/api/sale/sales/1/payments',
   headers: { ...identity, 'content-type': 'application/json' },
   body: { method: 'CASH', amount: 0 },
   expectStatus: 400,
@@ -113,7 +113,7 @@ scenario('POST payment amount = 0 → 400', {
 
 scenario('POST payment cashReceived < amount → 400', {
   method: 'POST',
-  path: '/api/sales/1/payments',
+  path: '/api/sale/sales/1/payments',
   headers: { ...identity, 'content-type': 'application/json' },
   body: { method: 'CASH', amount: 100000, cashReceived: 50000 },
   expectStatus: 400,

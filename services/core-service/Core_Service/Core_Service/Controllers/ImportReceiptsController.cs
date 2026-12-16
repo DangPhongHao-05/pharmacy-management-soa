@@ -1,4 +1,4 @@
-﻿// Controllers/ImportReceiptsController.cs
+// Controllers/ImportReceiptsController.cs
 using Core_Service.DTOs.Imports;
 using Core_Service.Interfaces.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -7,7 +7,7 @@ using System.Security.Claims;
 namespace Core_Service.Controllers
 {
     [ApiController]
-    [Route("api/import-receipts")]
+    [Route("api/core/import-receipts")]
     public class ImportReceiptsController : ControllerBase
     {
         private readonly IImportService _importService;
@@ -20,7 +20,8 @@ namespace Core_Service.Controllers
         // Helper lấy UserId từ JWT Token (tạm fallback về 1 nếu chưa gắn Auth)
         private long GetCurrentUserId()
         {
-            var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                ?? Request.Headers["X-User-Id"].FirstOrDefault();
             return long.TryParse(claim, out var userId) ? userId : 1;
         }
 

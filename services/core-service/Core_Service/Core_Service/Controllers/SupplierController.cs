@@ -1,4 +1,4 @@
-﻿//Đây là nơi tiếp nhận các request HTTP từ Postman hoặc frontend.
+//Đây là nơi tiếp nhận các request HTTP từ Postman hoặc frontend.
 using Core_Service.DTOs;
 using Core_Service.Interfaces.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Core_Service.Controllers;
 
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/core/[controller]")]
 public class SupplierController : ControllerBase
 {
     private readonly ISupplierService _service;
