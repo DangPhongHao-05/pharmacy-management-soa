@@ -55,4 +55,39 @@ class SalesRemoteDatasource {
     );
     return res.data as Map<String, dynamic>;
   }
+
+  Future<Map<String, dynamic>> createPayosPayment(
+    int saleId,
+    Map<String, dynamic> body,
+  ) async {
+    final res = await _client.salesDio.post(
+      ApiConstants.salePayos(saleId),
+      data: body,
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getPayosPaymentStatus(
+    int saleId,
+    int orderCode,
+  ) async {
+    final res = await _client.salesDio.get(
+      ApiConstants.salePayosStatus(saleId, orderCode),
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> cancelPayosPayment(
+    int saleId,
+    int orderCode, {
+    String? reason,
+  }) async {
+    final res = await _client.salesDio.post(
+      ApiConstants.salePayosCancel(saleId, orderCode),
+      data: {
+        if (reason != null && reason.isNotEmpty) 'cancellationReason': reason,
+      },
+    );
+    return res.data as Map<String, dynamic>;
+  }
 }

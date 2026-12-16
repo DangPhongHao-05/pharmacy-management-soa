@@ -181,4 +181,46 @@ class SalesViewModel extends ChangeNotifier {
   Future<Map<String, dynamic>> getInvoice(int saleId) {
     return _salesRepository.getInvoice(saleId);
   }
+
+  Future<Map<String, dynamic>> createPayosPayment({
+    required int saleId,
+    double? amount,
+    String? description,
+  }) {
+    return _salesRepository.createPayosPayment(
+      saleId: saleId,
+      amount: amount,
+      description: description,
+    );
+  }
+
+  Future<Map<String, dynamic>> checkPayosPaymentStatus({
+    required int saleId,
+    required int orderCode,
+  }) async {
+    final res = await _salesRepository.getPayosPaymentStatus(
+      saleId: saleId,
+      orderCode: orderCode,
+    );
+    final payment = res['payment'] as Map<String, dynamic>?;
+    if (payment?['paymentStatus'] == 'PAID') {
+      _salesHistory = await _salesRepository.listSales();
+      notifyListeners();
+    }
+    return res;
+  }
+
+  Future<void> cancelPayosPayment({
+    required int saleId,
+    required int orderCode,
+    String? reason,
+  }) async {
+    await _salesRepository.cancelPayosPayment(
+      saleId: saleId,
+      orderCode: orderCode,
+      reason: reason,
+    );
+    _salesHistory = await _salesRepository.listSales();
+    notifyListeners();
+  }
 }
