@@ -1,14 +1,15 @@
 import { Router } from 'express';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { requireUser } from '../middlewares/auth.js';
-import * as payosController from '../controllers/payos.controller.js';
+import * as payosWebhookController from '../controllers/payosWebhook.controller.js';
 
-/** Router public & quản trị cho callback/webhook payOS: mount tại /api/payments/payos */
+/**
+ * Route công khai cho PayOS: webhook (server-to-server) và trang return/cancel.
+ * Không mount sau requireUser.
+ */
 const router = Router();
 
-router.post('/webhook', asyncHandler(payosController.receiveWebhook));
-router.post('/confirm-webhook', requireUser, asyncHandler(payosController.confirmWebhook));
-router.get('/return', payosController.handleReturn);
-router.get('/cancel', payosController.handleCancel);
+router.post('/api/webhooks/payos', asyncHandler(payosWebhookController.payosWebhook));
+router.get('/api/payos/return', payosWebhookController.payosReturnPage);
+router.get('/api/payos/cancel', payosWebhookController.payosCancelPage);
 
 export default router;

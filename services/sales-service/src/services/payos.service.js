@@ -1,41 +1,187 @@
-import { env } from '../config/env.js';
 import { withTransaction } from '../config/db.js';
-import { ConflictError, NotFoundError, ValidationError } from '../errors/AppError.js';
+import { env } from '../config/env.js';
+import { AppError, ConflictError, NotFoundError } from '../errors/AppError.js';
 import { SALE_STATUS } from '../constants/saleStatus.js';
-import { PAYMENT_METHOD } from '../constants/paymentMethod.js';
-import { PAYMENT_STATUS, SALE_PAYMENT_STATUS } from '../constants/paymentStatus.js';
+import { PAYMENT_INTENT_STATUS } from '../constants/paymentIntentStatus.js';
 import { fromCents } from '../utils/money.js';
+import { assertPayosAmount, buildPayosDescription } from '../utils/payos.js';
 import * as SaleModel from '../models/sale.model.js';
-import * as SaleDetailModel from '../models/saleDetail.model.js';
 import * as PaymentModel from '../models/payment.model.js';
-import * as InvoiceModel from '../models/invoice.model.js';
-import * as payosClient from '../clients/payos.client.js';
-import { settleSaleInTransaction } from './payment.service.js';
+import * as PaymentIntentModel from '../models/paymentIntent.model.js';
+import {
+  cancelPaymentLink,
+  createPaymentLink,
+  getPaymentLink,
+  isPayosConfigured,
+} from '../clients/payos.client.js';
+import { settlePaidIntent } from './payosWebhook.service.js';
 
 /**
- * Sinh orderCode số nguyên dương duy nhất (< Number.MAX_SAFE_INTEGER) cho payOS.
+ * Nghiệp vụ tạo/huỷ/tra cứu link thanh toán PayOS.
+ * Việc chốt đơn khi tiền về dùng chung settlePaidIntent trong payosWebhook.service.js.
  */
-export function generateOrderCode(saleId) {
-  const epochSec = Math.floor(Date.now() / 1000);
-  const saleSuffix = String(saleId % 1000).padStart(3, '0');
-  const randomSuffix = String(Math.floor(Math.random() * 100)).padStart(2, '0');
-  return Number(`${epochSec}${saleSuffix}${randomSuffix}`);
+
+/** Link chưa kịp lưu URL sau ngần này ms thì coi là treo và cho tạo link mới. */
+const LINK_SETUP_TIMEOUT_MS = 2 * 60 * 1000;
+
+const PAYOS_TERMINAL_STATUS_MAP = {
+  CANCELLED: PAYMENT_INTENT_STATUS.CANCELLED,
+  EXPIRED: PAYMENT_INTENT_STATUS.EXPIRED,
+  FAILED: PAYMENT_INTENT_STATUS.FAILED,
+};
+
+function assertConfigured() {
+  if (!isPayosConfigured()) {
+    throw new AppError(
+      'PayOS chưa được cấu hình (PAYOS_CLIENT_ID/PAYOS_API_KEY/PAYOS_CHECKSUM_KEY).',
+      { statusCode: 503, code: 'PAYOS_NOT_CONFIGURED' },
+    );
+  }
+}
+
+function buildPayosMetadata(intent, link = null) {
+  return {
+    orderCode: intent.id,
+    amount: fromCents(intent.amountCents),
+    description: link?.description ?? buildPayosDescription(intent.saleId),
+    paymentLinkId: link?.paymentLinkId ?? intent.paymentLinkId,
+    checkoutUrl: link?.checkoutUrl ?? intent.checkoutUrl,
+    qrCode: link?.qrCode ?? intent.qrCode,
+    ...(link?.accountName ? { accountName: link.accountName } : {}),
+    ...(link?.accountNumber ? { accountNumber: link.accountNumber } : {}),
+  };
 }
 
 /**
- * Tạo link thanh toán online payOS (VietQR) cho phiếu bán.
+ * Tạo (hoặc trả lại) link thanh toán PayOS cho toàn bộ số còn phải trả.
+ *
+ * Link được tạo sau khi đã commit intent: nếu bước gọi PayOS thất bại thì webhook
+ * vẫn tìm được intent theo orderCode (intent_id), tránh mất tiền oan.
+ *
+ * @param {{ saleId: number, userId: number }} params
+ * @returns {Promise<{ intent: object, existing: boolean, payos: object }>}
  */
-export async function createPayosPayment({ saleId, userId, payload, idempotencyKey }) {
-  if (idempotencyKey) {
-    const existing = await PaymentModel.findByIdempotencyKey(idempotencyKey);
-    if (existing) {
-      const sale = await SaleModel.findById(existing.saleId);
-      const invoice = await InvoiceModel.findBySaleId(existing.saleId);
-      const payos = existing.transactionReference
-        ? await payosClient.getPaymentLink(Number(existing.transactionReference)).catch(() => null)
-        : null;
-      return { payment: existing, sale, invoice, payos, idempotent: true };
+export async function createPayosPayment({ saleId, userId }) {
+  assertConfigured();
+
+  const now = new Date();
+
+  const { intent, existing } = await withTransaction(async (client) => {
+    const sale = await SaleModel.findByIdForUpdate(saleId, client);
+
+    if (!sale) {
+      throw new NotFoundError(`Không tìm thấy phiếu bán id = ${saleId}.`);
     }
+
+    if (sale.status !== SALE_STATUS.PENDING) {
+      throw new ConflictError('Chỉ phiếu đang PENDING mới tạo được link PayOS.', {
+        code: 'INVALID_STATE',
+        details: { status: sale.status },
+      });
+    }
+
+    const hasUnsettled = await PaymentIntentModel.existsByStatus(
+      saleId,
+      [PAYMENT_INTENT_STATUS.PAID_UNSETTLED],
+      client,
+    );
+    if (hasUnsettled) {
+      throw new ConflictError(
+        'PayOS đã thu tiền nhưng đơn chưa chốt được; cần xử lý hoàn tiền trước khi tạo link mới.',
+        { code: 'INVALID_STATE' },
+      );
+    }
+
+    const active = await PaymentIntentModel.findActiveBySaleId(saleId, client);
+
+    if (active) {
+      const expired = active.expiresAt && new Date(active.expiresAt).getTime() <= now.getTime();
+      const ageMs = now.getTime() - new Date(active.createdAt).getTime();
+
+      if (expired) {
+        await PaymentIntentModel.markStatusIfPending(
+          active.id,
+          PAYMENT_INTENT_STATUS.EXPIRED,
+          {},
+          client,
+        );
+      } else if (!active.checkoutUrl && ageMs > LINK_SETUP_TIMEOUT_MS) {
+        await PaymentIntentModel.markStatusIfPending(active.id, PAYMENT_INTENT_STATUS.FAILED, {
+          lastError: 'Không lưu được checkoutUrl sau 2 phút.',
+        }, client);
+      } else {
+        return { intent: active, existing: true };
+      }
+    }
+
+    const paidCents = await PaymentModel.sumPaidCents(saleId, client);
+    const dueCents = sale.totalCents - paidCents;
+
+    if (dueCents <= 0) {
+      throw new ConflictError('Phiếu bán đã được thanh toán đủ.', { code: 'INVALID_STATE' });
+    }
+
+    assertPayosAmount(dueCents, env.payosMinAmount);
+    const expiresAt = new Date(now.getTime() + env.payosLinkTtlSeconds * 1000);
+
+    const created = await PaymentIntentModel.create(
+      { saleId, amountCents: dueCents, createdBy: userId, expiresAt },
+      client,
+    );
+
+    return { intent: created, existing: false };
+  });
+
+  if (existing) {
+    if (!intent.checkoutUrl) {
+      throw new ConflictError('Link PayOS đang được khởi tạo, vui lòng thử lại sau vài giây.', {
+        code: 'PAYMENT_INTENT_PENDING',
+        details: { intentId: intent.id },
+      });
+    }
+    return { intent, existing: true, payos: buildPayosMetadata(intent) };
+  }
+
+  const amountVnd = fromCents(intent.amountCents);
+
+  try {
+    const link = await createPaymentLink({
+      orderCode: intent.id,
+      amountVnd,
+      description: buildPayosDescription(saleId),
+      expiresAt: intent.expiresAt ? new Date(intent.expiresAt) : undefined,
+    });
+
+    const updated = await PaymentIntentModel.updatePayosLink(intent.id, {
+      paymentLinkId: link.paymentLinkId,
+      checkoutUrl: link.checkoutUrl,
+      qrCode: link.qrCode,
+      expiresAt: link.expiredAt ? new Date(link.expiredAt * 1000) : intent.expiresAt,
+    });
+
+    return { intent: updated, existing: false, payos: buildPayosMetadata(updated, link) };
+  } catch (error) {
+    await PaymentIntentModel.markStatus(intent.id, PAYMENT_INTENT_STATUS.FAILED, {
+      lastError: error.message,
+    }).catch((markError) => {
+      console.error('[sales-service] Không đánh dấu FAILED cho payment_intent:', markError);
+    });
+    throw error;
+  }
+}
+
+/**
+ * Trạng thái một link PayOS của phiếu bán.
+ * Nếu intent còn PENDING, đồng bộ trạng thái từ PayOS API (hữu ích khi dev local không nhận được webhook).
+ *
+ * @param {{ saleId: number, intentId: number }} params
+ * @returns {Promise<{ intent: object, sale: object }>}
+ */
+export async function getPayosPayment({ saleId, intentId }) {
+  const intent = await PaymentIntentModel.findById(intentId);
+
+  if (!intent || intent.saleId !== saleId) {
+    throw new NotFoundError(`Không tìm thấy link PayOS id = ${intentId} của phiếu bán ${saleId}.`);
   }
 
   const sale = await SaleModel.findById(saleId);
@@ -43,276 +189,124 @@ export async function createPayosPayment({ saleId, userId, payload, idempotencyK
     throw new NotFoundError(`Không tìm thấy phiếu bán id = ${saleId}.`);
   }
 
-  if (sale.status === SALE_STATUS.CANCELLED) {
-    throw new ConflictError('Phiếu bán đã bị hủy, không thể tạo thanh toán.', {
-      code: 'INVALID_STATE',
-    });
-  }
+  if (intent.status === PAYMENT_INTENT_STATUS.PENDING && isPayosConfigured() && intent.checkoutUrl) {
+    const linkInfo = await getPaymentLink(intent.id).catch(() => null);
 
-  if (sale.status === SALE_STATUS.COMPLETED) {
-    throw new ConflictError('Phiếu bán đã hoàn tất thanh toán.', { code: 'INVALID_STATE' });
-  }
+    if (linkInfo?.status === 'PAID') {
+      const expectedVnd = fromCents(intent.amountCents);
+      const paidVnd = linkInfo.amountPaid || linkInfo.amount;
 
-  const paidCents = await PaymentModel.sumPaidCents(saleId);
-  const dueCents = sale.totalCents - paidCents;
-
-  if (dueCents <= 0) {
-    throw new ConflictError('Phiếu bán đã được thanh toán đủ.', { code: 'INVALID_STATE' });
-  }
-
-  const amountCents = payload.amountCents ?? dueCents;
-  if (amountCents > dueCents) {
-    throw new ConflictError(
-      `Số tiền thanh toán vượt quá số còn phải trả (còn ${fromCents(dueCents)}).`,
-      { code: 'PAYMENT_EXCEEDS_DUE', details: { dueAmount: fromCents(dueCents) } },
-    );
-  }
-
-  if (amountCents % 100 !== 0) {
-    throw new ValidationError('payOS chỉ hỗ trợ số tiền nguyên VND (không có phần thập phân).', {
-      field: 'amount',
-    });
-  }
-
-  const amountVnd = Math.round(amountCents / 100);
-  const orderCode = generateOrderCode(saleId);
-  const description = (payload.description ?? `Thanh toan don #${saleId}`).slice(0, 25);
-
-  let items;
-  if (amountCents === sale.totalCents && sale.discountCents === 0) {
-    const details = await SaleDetailModel.findBySaleId(saleId);
-    const allWholeVnd = details.every((d) => d.unitPriceCents % 100 === 0);
-    if (details.length > 0 && allWholeVnd) {
-      items = details.map((d) => ({
-        name: (d.medicineName ?? `Thuoc #${d.medicineId}`).slice(0, 100),
-        quantity: d.quantity,
-        price: Math.round(d.unitPriceCents / 100),
-        ...(d.unitName ? { unit: d.unitName } : {}),
-      }));
-    }
-  }
-
-  const linkResponse = await payosClient.createPaymentLink({
-    orderCode,
-    amount: amountVnd,
-    description,
-    returnUrl: payload.returnUrl ?? env.payos.returnUrl,
-    cancelUrl: payload.cancelUrl ?? env.payos.cancelUrl,
-    ...(items ? { items } : {}),
-    ...(payload.expiredAt ? { expiredAt: payload.expiredAt } : {}),
-  });
-
-  try {
-    const payment = await PaymentModel.create({
-      saleId,
-      method: PAYMENT_METHOD.BANK_TRANSFER,
-      amountCents,
-      paymentStatus: PAYMENT_STATUS.PENDING,
-      transactionReference: String(orderCode),
-      idempotencyKey,
-      createdBy: userId,
-    });
-
-    return { payment, sale, invoice: null, payos: linkResponse, idempotent: false };
-  } catch (error) {
-    await payosClient.cancelPaymentLink(orderCode, 'Rollback DB error').catch(() => {});
-
-    if (error?.code === '23505' && idempotencyKey) {
-      const existing = await PaymentModel.findByIdempotencyKey(idempotencyKey);
-      if (existing) {
-        const existingSale = await SaleModel.findById(existing.saleId);
-        const invoice = await InvoiceModel.findBySaleId(existing.saleId);
-        return { payment: existing, sale: existingSale, invoice, payos: null, idempotent: true };
+      if (paidVnd === expectedVnd) {
+        await settlePaidIntent(intent, {
+          reference: linkInfo.id || intent.paymentLinkId,
+        });
+      } else if (paidVnd < expectedVnd) {
+        await PaymentIntentModel.markStatusIfPending(intent.id, PAYMENT_INTENT_STATUS.UNDERPAID, {
+          lastError: `sync amount=${paidVnd}/${expectedVnd}`,
+        });
       }
-    }
-    throw error;
-  }
-}
 
-/**
- * Hoàn tất bản ghi payment PENDING từ payOS trong transaction (dùng chung cho webhook & sync).
- */
-export async function completePayosPaymentByOrderCode({
-  orderCode,
-  verifiedAmountVnd,
-  paidAt = new Date(),
-}) {
-  return withTransaction(async (client) => {
-    const payment = await PaymentModel.findByTransactionReference(String(orderCode), client);
-    if (!payment) {
-      return { found: false };
+      const [updatedIntent, updatedSale] = await Promise.all([
+        PaymentIntentModel.findById(intent.id),
+        SaleModel.findById(saleId),
+      ]);
+      return { intent: updatedIntent ?? intent, sale: updatedSale ?? sale };
     }
 
-    const sale = await SaleModel.findByIdForUpdate(payment.saleId, client);
-    if (!sale) {
-      throw new NotFoundError(`Không tìm thấy phiếu bán id = ${payment.saleId}.`);
+    const mappedTerminal = PAYOS_TERMINAL_STATUS_MAP[linkInfo?.status];
+    if (mappedTerminal) {
+      const updated = await PaymentIntentModel.markStatusIfPending(intent.id, mappedTerminal);
+      return { intent: updated ?? intent, sale };
     }
-
-    if (payment.paymentStatus === PAYMENT_STATUS.PAID) {
-      const invoice = await InvoiceModel.findBySaleId(sale.id, client);
-      return { found: true, alreadyProcessed: true, payment, sale, invoice };
-    }
-
-    if (payment.paymentStatus !== PAYMENT_STATUS.PENDING) {
-      return { found: true, alreadyProcessed: true, payment, sale, invoice: null };
-    }
-
-    if (verifiedAmountVnd !== undefined && Math.round(payment.amountCents / 100) !== verifiedAmountVnd) {
-      throw new ConflictError('Số tiền thanh toán payOS không khớp với giao dịch.', {
-        code: 'AMOUNT_MISMATCH',
-        details: {
-          expected: fromCents(payment.amountCents),
-          received: verifiedAmountVnd,
-        },
-      });
-    }
-
-    if (sale.status === SALE_STATUS.CANCELLED) {
-      const failedPayment = await PaymentModel.markStatus(payment.id, PAYMENT_STATUS.FAILED, client);
-      return { found: true, alreadyProcessed: false, payment: failedPayment, sale, invoice: null };
-    }
-
-    if (sale.status === SALE_STATUS.COMPLETED) {
-      throw new ConflictError('Phiếu bán đã hoàn tất trước đó.', { code: 'INVALID_STATE' });
-    }
-
-    const updatedPayment = await PaymentModel.markPaid(payment.id, paidAt, client);
-    const totalPaidCents = await PaymentModel.sumPaidCents(sale.id, client);
-
-    if (totalPaidCents >= sale.totalCents) {
-      const settled = await settleSaleInTransaction(sale, payment.createdBy, client);
-      return {
-        found: true,
-        alreadyProcessed: false,
-        payment: updatedPayment,
-        sale: settled.sale,
-        invoice: settled.invoice,
-      };
-    }
-
-    const updatedSale = await SaleModel.updateAfterPayment(
-      sale.id,
-      {
-        status: SALE_STATUS.PENDING,
-        paymentStatus: SALE_PAYMENT_STATUS.PARTIAL,
-      },
-      client,
-    );
-
-    return {
-      found: true,
-      alreadyProcessed: false,
-      payment: updatedPayment,
-      sale: updatedSale,
-      invoice: null,
-    };
-  });
-}
-
-/**
- * Xử lý webhook từ payOS (xác thực chữ ký → cập nhật payment → trừ kho & xuất hóa đơn nếu đủ).
- */
-export async function handlePayosWebhook(webhookBody) {
-  const verifiedData = await payosClient.verifyWebhook(webhookBody);
-
-  if (verifiedData.code !== '00' || webhookBody?.success === false) {
-    const existing = await PaymentModel.findByTransactionReference(String(verifiedData.orderCode));
-    if (existing && existing.paymentStatus === PAYMENT_STATUS.PENDING) {
-      await PaymentModel.markStatus(existing.id, PAYMENT_STATUS.FAILED);
-    }
-    return {
-      success: true,
-      status: 'FAILED',
-      orderCode: verifiedData.orderCode,
-    };
-  }
-
-  const result = await completePayosPaymentByOrderCode({
-    orderCode: verifiedData.orderCode,
-    verifiedAmountVnd: verifiedData.amount,
-  });
-
-  if (!result.found) {
-    return {
-      success: true,
-      ignored: true,
-      orderCode: verifiedData.orderCode,
-    };
-  }
-
-  return {
-    success: true,
-    alreadyProcessed: result.alreadyProcessed,
-    orderCode: verifiedData.orderCode,
-    paymentId: result.payment.id,
-    saleId: result.sale.id,
-    saleStatus: result.sale.status,
-  };
-}
-
-/**
- * Đồng bộ trạng thái link thanh toán payOS (hữu ích khi dev local không nhận được webhook).
- */
-export async function syncPayosPaymentStatus({ saleId, orderCode }) {
-  const payment = await PaymentModel.findByTransactionReference(String(orderCode));
-  if (!payment || payment.saleId !== saleId) {
-    throw new NotFoundError(
-      `Không tìm thấy giao dịch payOS orderCode = ${orderCode} cho phiếu bán id = ${saleId}.`,
-    );
-  }
-
-  const linkInfo = await payosClient.getPaymentLink(orderCode);
-
-  if (linkInfo.status === 'PAID' && payment.paymentStatus === PAYMENT_STATUS.PENDING) {
-    const result = await completePayosPaymentByOrderCode({
-      orderCode,
-      verifiedAmountVnd: linkInfo.amountPaid || linkInfo.amount,
-    });
-    return {
-      payment: result.payment,
-      sale: result.sale,
-      invoice: result.invoice,
-      payos: linkInfo,
-    };
   }
 
   if (
-    ['CANCELLED', 'EXPIRED', 'FAILED'].includes(linkInfo.status) &&
-    payment.paymentStatus === PAYMENT_STATUS.PENDING
+    intent.status === PAYMENT_INTENT_STATUS.PENDING
+    && intent.expiresAt
+    && new Date(intent.expiresAt).getTime() <= Date.now()
   ) {
-    const updatedPayment = await PaymentModel.markStatus(payment.id, PAYMENT_STATUS.FAILED);
-    const sale = await SaleModel.findById(saleId);
-    return { payment: updatedPayment, sale, invoice: null, payos: linkInfo };
+    const expired = await PaymentIntentModel.markStatusIfPending(
+      intent.id,
+      PAYMENT_INTENT_STATUS.EXPIRED,
+    );
+    return { intent: expired ?? intent, sale };
   }
 
-  const sale = await SaleModel.findById(saleId);
-  const invoice = await InvoiceModel.findBySaleId(saleId);
-  return { payment, sale, invoice, payos: linkInfo };
+  return { intent, sale };
 }
 
 /**
- * Hủy link thanh toán payOS đang chờ.
+ * Huỷ chủ động một link PayOS.
+ * @param {{ saleId: number, intentId: number, reason?: string }} params
+ * @returns {Promise<object>} intent sau khi huỷ
  */
-export async function cancelPayosPayment({ saleId, orderCode, reason }) {
-  const payment = await PaymentModel.findByTransactionReference(String(orderCode));
-  if (!payment || payment.saleId !== saleId) {
-    throw new NotFoundError(
-      `Không tìm thấy giao dịch payOS orderCode = ${orderCode} cho phiếu bán id = ${saleId}.`,
-    );
+export async function cancelPayosPayment({ saleId, intentId, reason }) {
+  const intent = await PaymentIntentModel.findById(intentId);
+
+  if (!intent || intent.saleId !== saleId) {
+    throw new NotFoundError(`Không tìm thấy link PayOS id = ${intentId} của phiếu bán ${saleId}.`);
   }
 
-  if (payment.paymentStatus === PAYMENT_STATUS.PAID) {
-    throw new ConflictError('Giao dịch payOS đã thanh toán, không thể hủy.', {
+  if (intent.status === PAYMENT_INTENT_STATUS.PAID
+    || intent.status === PAYMENT_INTENT_STATUS.PAID_UNSETTLED) {
+    throw new ConflictError('Link PayOS đã/đang được thanh toán, không thể huỷ.', {
       code: 'INVALID_STATE',
+      details: { status: intent.status },
     });
   }
 
-  let linkInfo = null;
-  if (payment.paymentStatus === PAYMENT_STATUS.PENDING) {
-    linkInfo = await payosClient.cancelPaymentLink(orderCode, reason);
-    const updatedPayment = await PaymentModel.markStatus(payment.id, PAYMENT_STATUS.FAILED);
-    return { payment: updatedPayment, payos: linkInfo };
+  if (intent.status !== PAYMENT_INTENT_STATUS.PENDING) {
+    return intent;
   }
 
-  return { payment, payos: linkInfo };
+  try {
+    await cancelPaymentLink(intent.id, reason || 'Huy link thanh toan');
+  } catch (error) {
+    // PayOS từ chối vì link đã được trả tiền → để webhook/sync xử lý, không nuốt lỗi.
+    const info = await getPaymentLink(intent.id).catch(() => null);
+    if (info?.status === 'PAID') {
+      throw new ConflictError('Link PayOS vừa được thanh toán, không thể huỷ.', {
+        code: 'INVALID_STATE',
+      });
+    }
+    throw error;
+  }
+
+  return (await PaymentIntentModel.markStatusIfPending(
+    intent.id,
+    PAYMENT_INTENT_STATUS.CANCELLED,
+  )) ?? intent;
+}
+
+/**
+ * Huỷ link đang chờ của một phiếu bán (best-effort, không bao giờ ném lỗi).
+ * Dùng khi thu tiền bằng phương thức khác hoặc huỷ phiếu.
+ * @param {number} saleId
+ * @param {string} reason
+ * @returns {Promise<object|null>}
+ */
+export async function cancelActivePayosIntentForSale(saleId, reason) {
+  if (!isPayosConfigured()) return null;
+
+  try {
+    const active = await PaymentIntentModel.findActiveBySaleId(saleId);
+    if (!active) return null;
+
+    await cancelPaymentLink(active.id, reason);
+
+    if (active.checkoutUrl) {
+      console.info(`[sales-service] Đã huỷ link PayOS ${active.id} của phiếu ${saleId} (${reason}).`);
+    }
+
+    return await PaymentIntentModel.markStatusIfPending(
+      active.id,
+      PAYMENT_INTENT_STATUS.CANCELLED,
+    );
+  } catch (error) {
+    console.warn(
+      `[sales-service] Không huỷ được link PayOS đang chờ của phiếu ${saleId}:`,
+      error.message,
+    );
+    return null;
+  }
 }

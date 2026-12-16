@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { closePool } from './config/db.js';
+import { closeCoreClient } from './clients/coreService.client.js';
 
 const app = createApp();
 
@@ -25,7 +26,8 @@ async function shutdown(signal) {
   server.close(async () => {
     try {
       await closePool();
-      console.log('[sales-service] Database pool closed. Bye!');
+      closeCoreClient();
+      console.log('[sales-service] Database pool and Core gRPC channel closed. Bye!');
       process.exit(0);
     } catch (error) {
       console.error('[sales-service] Error while closing database pool:', error);
