@@ -110,14 +110,14 @@ export async function getBatchesByMedicine(
 ) {
   const query = onlyInStock ? "?onlyInStock=true" : "";
   const payload = await request(
-    `/api/inventory/medicines/${medicineId}/batches${query}`,
+    `/api/core/inventory/medicines/${medicineId}/batches${query}`,
   );
   return Array.isArray(payload) ? payload : [];
 }
 
 export async function listStocks({ keyword } = {}) {
   const query = keyword ? `?keyword=${encodeURIComponent(keyword)}` : "";
-  const payload = await request(`/api/inventory/stocks${query}`);
+  const payload = await request(`/api/core/inventory/stocks${query}`);
   return Array.isArray(payload) ? payload : [];
 }
 

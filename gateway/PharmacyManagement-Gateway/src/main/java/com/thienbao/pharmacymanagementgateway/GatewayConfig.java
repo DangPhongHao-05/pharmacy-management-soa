@@ -15,6 +15,7 @@ import org.springframework.cloud.gateway.server.mvc.filter.LoadBalancerFilterFun
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -146,7 +147,8 @@ public class GatewayConfig {
 					MvcUtils.setRequestUrl(newServerRequest, targetUri);
 					return newServerRequest;
 				})
-				.filter(rateLimitFilter(service));
+				.filter(rateLimitFilter(service))
+				.filter(stripDownstreamCorsHeadersFilter());
 
 //		if (service.isLoadBalanced()) {
 //			builder.filter(
@@ -155,6 +157,24 @@ public class GatewayConfig {
 //		}
 
 		return builder.build();
+	}
+
+	private HandlerFilterFunction<ServerResponse, ServerResponse> stripDownstreamCorsHeadersFilter() {
+		return (request, next) -> {
+			ServerResponse serverResponse = next.handle(request);
+			HttpHeaders headers = serverResponse.headers();
+			try {
+				headers.remove(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN);
+				headers.remove(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS);
+				headers.remove(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS);
+				headers.remove(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS);
+				headers.remove(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS);
+				headers.remove(HttpHeaders.ACCESS_CONTROL_MAX_AGE);
+			} catch (UnsupportedOperationException ignored) {
+				// Some gateway responses (e.g. error/429 responses) expose read-only headers.
+			}
+			return serverResponse;
+		};
 	}
 
 	@SuppressWarnings("unchecked")

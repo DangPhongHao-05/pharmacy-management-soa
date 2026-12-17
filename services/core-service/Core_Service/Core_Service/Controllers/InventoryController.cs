@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Core_Service.Controllers
 {
     [ApiController]
-    [Route("api/inventory")]
+    [Route("api/core/inventory")]
     public class InventoryController : ControllerBase
     {
         private readonly IInventoryService _inventoryService;

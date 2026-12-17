@@ -1,4 +1,4 @@
-﻿using Core_Service.DTOs;
+using Core_Service.DTOs;
 using Core_Service.Interfaces.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Core_Service.Controllers;
 
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/core/[controller]")]
 public class MedicineCategoriesController : ControllerBase
 {
     private readonly IMedicineCategoryService _service;

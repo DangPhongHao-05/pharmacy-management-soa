@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Core_Service.Controllers;
 
 [ApiController]
-[Route("api/medicines")]
+[Route("api/core/medicines")]
 public class MedicinesController : ControllerBase
 {
     private readonly IMedicineService _service;

@@ -8,6 +8,11 @@ import * as payosWebhookController from '../controllers/payosWebhook.controller.
  */
 const router = Router();
 
+router.post('/api/sale/webhooks/payos', asyncHandler(payosWebhookController.payosWebhook));
+router.get('/api/sale/payos/return', payosWebhookController.payosReturnPage);
+router.get('/api/sale/payos/cancel', payosWebhookController.payosCancelPage);
+
+// Alias giữ tương thích ngược
 router.post('/api/webhooks/payos', asyncHandler(payosWebhookController.payosWebhook));
 router.get('/api/payos/return', payosWebhookController.payosReturnPage);
 router.get('/api/payos/cancel', payosWebhookController.payosCancelPage);

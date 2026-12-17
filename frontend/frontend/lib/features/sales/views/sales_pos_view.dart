@@ -218,7 +218,7 @@ class _SalesPosViewState extends State<SalesPosView>
     } catch (e) {
       if (context.mounted) {
         context.showSnack(
-          'Không thể tạo phiếu bán (Kiểm tra Sales Service port 3000): $e',
+          'Không thể tạo phiếu bán (Kiểm tra API Gateway port 8000 / Sales Service port 8300): $e',
           isError: true,
         );
       }
