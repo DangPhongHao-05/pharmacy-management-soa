@@ -133,6 +133,13 @@ test('validatePaymentPayload: từ chối phương thức lạ và amount <= 0',
   assert.throws(() => validatePaymentPayload({ method: 'CASH', amount: 0 }), ValidationError);
 });
 
+test('validatePaymentPayload: không cho nhập tay PAYOS (chỉ qua /payments/payos)', () => {
+  assert.throws(
+    () => validatePaymentPayload({ method: 'PAYOS', amount: 1000, transactionReference: 'X' }),
+    ValidationError,
+  );
+});
+
 test('validateIdempotencyKey: header hoặc body, giới hạn ký tự', () => {
   assert.equal(validateIdempotencyKey('pos-7-101-1', undefined), 'pos-7-101-1');
   assert.equal(validateIdempotencyKey(undefined, 'retry-1'), 'retry-1');
@@ -158,7 +165,20 @@ test('validateListQuery: giá trị mặc định và lọc hợp lệ', () => {
   assert.equal(filtered.offset, 10);
   assert.equal(filtered.status, 'PENDING');
   assert.equal(filtered.paymentStatus, 'PAID');
-  assert.ok(filtered.fromDate instanceof Date);
+  assert.equal(filtered.fromDate.toISOString(), '2026-11-30T17:00:00.000Z');
+});
+
+test('validateListQuery: biên ngày tính theo Asia/Saigon (+07:00)', () => {
+  const onlyDate = validateListQuery({ fromDate: '2026-12-11', toDate: '2026-12-11' });
+
+  // 00:00 ngày 11/12 giờ VN = 17:00 ngày 10/12 UTC
+  assert.equal(onlyDate.fromDate.toISOString(), '2026-12-10T17:00:00.000Z');
+  // 23:59:59.999 ngày 11/12 giờ VN = 16:59:59.999 ngày 11/12 UTC
+  assert.equal(onlyDate.toDate.toISOString(), '2026-12-11T16:59:59.999Z');
+
+  // Chuỗi có kèm giờ/offset được giữ nguyên nghĩa
+  const explicit = validateListQuery({ fromDate: '2026-12-11T08:30:00+07:00' });
+  assert.equal(explicit.fromDate.toISOString(), '2026-12-11T01:30:00.000Z');
 });
 
 test('validateListQuery: từ chối trạng thái lạ và ngày sai', () => {
