@@ -1,31 +1,15 @@
 services:
-  eureka-server:
-    build:
-      context: ./gateway/PharmacyManagement-Eureka
-      dockerfile: Dockerfile
-    container_name: pharmacy-eureka-server
-    ports:
-      - "8761:8761"
-    environment:
-      EUREKA_INSTANCE_HOSTNAME: eureka-server
-    restart: unless-stopped
-    networks:
-      - pharmacy-network
-
   auth-service:
     build:
       context: ./services/auth-service/PharmacyManagement-Auth
       dockerfile: Dockerfile
+    container_name: pharmacy-auth-service
     ports:
-      - "8100-8102:8100"
+      - "8100:8100"
     env_file:
       - ./services/auth-service/PharmacyManagement-Auth/.env
     environment:
-      SOA_PHARMACY_MANAGEMENT_EUREKA_URL: http://eureka-server:8761/eureka/
-    depends_on:
-      - eureka-server
-    deploy:
-      replicas: 3
+      EUREKA_CLIENT_ENABLED: "false"
     restart: unless-stopped
     networks:
       - pharmacy-network
@@ -40,7 +24,7 @@ services:
     env_file:
       - ./gateway/PharmacyManagement-Gateway/.env
     environment:
-      SOA_PHARMACY_MANAGEMENT_EUREKA_URL: http://eureka-server:8761/eureka/
+      EUREKA_CLIENT_ENABLED: "false"
       SOA_PHARMACY_MANAGEMENT_GATEWAY_AUTH_URL: http://auth-service:8100
       SOA_PHARMACY_MANAGEMENT_GATEWAY_CORE_URL: http://host.docker.internal:8200
       SOA_PHARMACY_MANAGEMENT_GATEWAY_SALE_URL: http://host.docker.internal:8300
@@ -48,7 +32,6 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
-      - eureka-server
       - auth-service
     restart: unless-stopped
     networks:
