@@ -153,7 +153,7 @@ test('deductStockForSale: lỗi hệ thống Core (INTERNAL) được retry rồ
 
 test('getBatchesByMedicine: trả mảng lô từ Core REST', async () => {
   const restore = stubFetch(async (url) => {
-    assert.match(url, /\/api\/inventory\/medicines\/12\/batches\?onlyInStock=true$/);
+    assert.match(url, /\/api\/core\/inventory\/medicines\/12\/batches\?onlyInStock=true$/);
     return jsonResponse(200, [
       { batchId: 34, batchNumber: 'L001', expiryDate: '2027-01-01', quantity: 100, isExpired: false },
     ]);

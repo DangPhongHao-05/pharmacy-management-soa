@@ -35,7 +35,7 @@ class AuthViewModel extends ChangeNotifier {
     } on DioException catch (e) {
       final msg = e.response?.data is Map
           ? (e.response?.data['message']?.toString() ?? 'Lỗi kết nối máy chủ')
-          : 'Không thể kết nối Auth Service (port 8080)';
+          : 'Không thể kết nối API Gateway (port 8000)';
       _errorMessage = msg;
       return false;
     } catch (e) {

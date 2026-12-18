@@ -27,7 +27,7 @@ const toPositiveInt = (value, fallback) => {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 };
 
-const port = Number(process.env.SOA_PHARMACY_MANAGEMENT_SALES_PORT ?? 3000);
+const port = Number(process.env.SOA_PHARMACY_MANAGEMENT_SALES_PORT ?? 8300);
 const publicUrl = (
   process.env.SOA_PHARMACY_MANAGEMENT_SALES_PUBLIC_URL ??
   `http://localhost:${port}`
@@ -45,7 +45,7 @@ export const env = {
   // Core Service: source of truth for medicine stock and expiry dates.
   coreServiceUrl: (
     process.env.SOA_PHARMACY_MANAGEMENT_SALES_CORE_SERVICE_URL ??
-    "http://localhost:5000"
+    "http://localhost:8200"
   ).replace(/\/+$/, ""),
   coreGrpcUrl: (
     process.env.SOA_PHARMACY_MANAGEMENT_SALES_CORE_GRPC_URL ?? "localhost:5001"
@@ -84,11 +84,11 @@ export const env = {
   payosReturnUrl:
     process.env.SOA_PHARMACY_MANAGEMENT_SALES_PAYOS_RETURN_URL ||
     process.env.PAYOS_RETURN_URL ||
-    `${publicUrl}/api/payos/return`,
+    `${publicUrl}/api/sale/payos/return`,
   payosCancelUrl:
     process.env.SOA_PHARMACY_MANAGEMENT_SALES_PAYOS_CANCEL_URL ||
     process.env.PAYOS_CANCEL_URL ||
-    `${publicUrl}/api/payos/cancel`,
+    `${publicUrl}/api/sale/payos/cancel`,
   payosLinkTtlSeconds: toPositiveInt(process.env.PAYOS_LINK_TTL_SECONDS, 900),
   payosMinAmount: toPositiveInt(process.env.PAYOS_MIN_AMOUNT, 1000),
   payosTimeoutMs: toPositiveInt(process.env.PAYOS_TIMEOUT_MS, 10000),

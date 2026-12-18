@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Core_Service.Controllers;
 
-[Route("api/[controller]")]
+[Route("api/core/[controller]")]
 [ApiController]
 public class UnitConversionController : ControllerBase
 {
