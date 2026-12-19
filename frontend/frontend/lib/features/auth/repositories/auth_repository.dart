@@ -1,5 +1,6 @@
 import 'dart:convert';
 import '../../../core/services/storage_service.dart';
+import '../../../models/report_model.dart';
 import '../models/user_model.dart';
 import '../services/auth_service.dart';
 
@@ -55,6 +56,29 @@ class AuthRepository {
     } finally {
       await _storageService.clearAuth();
     }
+  }
+
+  Future<List<EmployeeModel>> getUsers({
+    String? role,
+    String? status,
+  }) async {
+    final res = await _authService.getUsers(role: role, status: status);
+    final data = res['data'] as List<dynamic>? ?? [];
+    return data
+        .map((e) => EmployeeModel.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<EmployeeModel> lockUser(int id) async {
+    final res = await _authService.lockUser(id);
+    final data = res['data'] as Map<String, dynamic>? ?? {};
+    return EmployeeModel.fromJson(data);
+  }
+
+  Future<EmployeeModel> unlockUser(int id) async {
+    final res = await _authService.unlockUser(id);
+    final data = res['data'] as Map<String, dynamic>? ?? {};
+    return EmployeeModel.fromJson(data);
   }
 
   UserModel? getSavedUser() {

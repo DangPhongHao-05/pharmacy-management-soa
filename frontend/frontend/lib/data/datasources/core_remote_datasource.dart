@@ -196,9 +196,43 @@ class CoreRemoteDatasource {
     return res.data as Map<String, dynamic>;
   }
 
-  // Placeholder endpoints (Medicines & Employees)
+  // Medicines
+  Future<List<dynamic>> getMedicines({
+    int? categoryId,
+    String? status,
+    String? name,
+  }) async {
+    final res = await _client.coreDio.get(
+      ApiConstants.medicines,
+      queryParameters: {
+        'category_id': ?categoryId,
+        if (status != null && status.isNotEmpty) 'status': status,
+        if (name != null && name.isNotEmpty) 'name': name,
+      },
+    );
+    return res.data as List<dynamic>;
+  }
+
   Future<Map<String, dynamic>> createMedicine(Map<String, dynamic> body) async {
     final res = await _client.coreDio.post(ApiConstants.medicines, data: body);
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> updateMedicine(
+    int id,
+    Map<String, dynamic> body,
+  ) async {
+    final res = await _client.coreDio.put(
+      ApiConstants.medicineById(id),
+      data: body,
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> toggleMedicineStatus(int id) async {
+    final res = await _client.coreDio.patch(
+      ApiConstants.toggleMedicineStatus(id),
+    );
     return res.data as Map<String, dynamic>;
   }
 

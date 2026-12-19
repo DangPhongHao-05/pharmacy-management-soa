@@ -48,7 +48,7 @@ class EmployeeModel {
   final int id;
   final String fullName;
   final String phone;
-  final String role; // Admin, Pharmacist, Staff
+  final String role; // MANAGER, STAFF (legacy: Admin, Pharmacist, Staff)
   final String status; // ACTIVE, INACTIVE
   final String username;
 
@@ -61,14 +61,21 @@ class EmployeeModel {
     required this.username,
   });
 
+  bool get isActive => status.toUpperCase() == 'ACTIVE';
+  bool get isManager =>
+      role.toUpperCase() == 'MANAGER' || role.toUpperCase() == 'ADMIN';
+
   factory EmployeeModel.fromJson(Map<String, dynamic> json) {
+    final username = json['username'] as String? ?? '';
     return EmployeeModel(
       id: (json['id'] as num?)?.toInt() ?? 0,
-      fullName: json['fullName'] as String? ?? '',
+      fullName: json['displayName'] as String? ??
+          json['fullName'] as String? ??
+          username,
       phone: json['phone'] as String? ?? '',
-      role: json['role'] as String? ?? 'Pharmacist',
+      role: json['role'] as String? ?? 'STAFF',
       status: json['status'] as String? ?? 'ACTIVE',
-      username: json['username'] as String? ?? '',
+      username: username,
     );
   }
 }

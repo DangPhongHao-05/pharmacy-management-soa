@@ -620,6 +620,134 @@ class _MedicinesViewState extends State<MedicinesView>
     );
   }
 
+  void _showMedicineFormDialog(
+    BuildContext context, {
+    MedicineStockSummaryModel? existing,
+  }) {
+    final vm = context.read<MedicinesViewModel>();
+    if (vm.categories.isEmpty) {
+      context.showSnack(
+        'Vui lòng tạo ít nhất 1 danh mục thuốc trước khi thêm thuốc.',
+        isError: true,
+      );
+      return;
+    }
+
+    final formKey = GlobalKey<FormState>();
+    final nameCtrl = TextEditingController(text: existing?.medicineName ?? '');
+    final baseUnitCtrl = TextEditingController(text: existing?.baseUnit ?? '');
+    final priceCtrl = TextEditingController(
+      text: existing != null ? existing.salePrice.round().toString() : '',
+    );
+    int selectedCategoryId = existing?.categoryId != null &&
+            vm.categories.any((c) => c.id == existing!.categoryId)
+        ? existing!.categoryId!
+        : vm.categories.first.id;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(existing == null ? 'Thêm thuốc mới' : 'Chỉnh sửa thuốc'),
+          content: Form(
+            key: formKey,
+            child: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CustomTextField(
+                      controller: nameCtrl,
+                      label: 'Tên thuốc',
+                      prefixIcon: Icons.medication_outlined,
+                      validator: (v) =>
+                          Validators.requiredField(v, label: 'tên thuốc'),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int>(
+                      initialValue: selectedCategoryId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Danh mục thuốc',
+                      ),
+                      items: vm.categories
+                          .map(
+                            (c) => DropdownMenuItem<int>(
+                              value: c.id,
+                              child: Text(
+                                c.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setLocal(() => selectedCategoryId = v);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    CustomTextField(
+                      controller: baseUnitCtrl,
+                      label: 'Đơn vị cơ sở (VD: Viên, Gói, Tuýp)',
+                      prefixIcon: Icons.scale_outlined,
+                      validator: (v) =>
+                          Validators.requiredField(v, label: 'đơn vị cơ sở'),
+                    ),
+                    const SizedBox(height: 12),
+                    CustomTextField(
+                      controller: priceCtrl,
+                      label: 'Giá bán / đơn vị cơ sở (VND)',
+                      prefixIcon: Icons.payments_outlined,
+                      keyboardType: TextInputType.number,
+                      validator: (v) {
+                        final parsed = int.tryParse((v ?? '').trim());
+                        if (parsed == null || parsed < 0) {
+                          return 'Nhập giá bán hợp lệ (>= 0)';
+                        }
+                        return null;
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Hủy'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                if (!formKey.currentState!.validate()) return;
+                final err = await vm.saveMedicine(
+                  id: existing?.medicineId,
+                  categoryId: selectedCategoryId,
+                  name: nameCtrl.text.trim(),
+                  baseUnit: baseUnitCtrl.text.trim(),
+                  salePrice: int.parse(priceCtrl.text.trim()),
+                );
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (context.mounted) {
+                  context.showSnack(
+                    err ??
+                        (existing == null
+                            ? 'Đã thêm thuốc mới'
+                            : 'Đã cập nhật thông tin thuốc'),
+                    isError: err != null,
+                  );
+                }
+              },
+              child: const Text('Lưu'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showAddCategoryDialog(BuildContext context) {
     final nameCtrl = TextEditingController();
     final slugCtrl = TextEditingController();
@@ -724,6 +852,12 @@ class _MedicinesViewState extends State<MedicinesView>
                               icon:
                                   const Icon(Icons.create_new_folder_outlined),
                             ),
+                            const SizedBox(width: 8),
+                            FilledButton.icon(
+                              onPressed: () => _showMedicineFormDialog(context),
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              label: const Text('Thêm thuốc'),
+                            ),
                           ],
                         ),
                       ),
@@ -786,8 +920,21 @@ class _MedicinesViewState extends State<MedicinesView>
                                               const SizedBox(height: 10),
                                           itemBuilder: (context, index) {
                                             final item = vm.stocks[index];
+                                            final isInactive =
+                                                item.status.toUpperCase() ==
+                                                    'INACTIVE';
                                             final lowStock =
                                                 item.availableQuantity < 50;
+                                            final badgeLabel = isInactive
+                                                ? 'Ngừng bán'
+                                                : lowStock
+                                                    ? 'Tồn thấp'
+                                                    : 'Sẵn sàng';
+                                            final badgeColor = isInactive
+                                                ? AppColors.error
+                                                : lowStock
+                                                    ? AppColors.warning
+                                                    : AppColors.success;
                                             return Card(
                                               clipBehavior: Clip.antiAlias,
                                               child: InkWell(
@@ -799,15 +946,22 @@ class _MedicinesViewState extends State<MedicinesView>
                                                   child: Row(
                                                     children: [
                                                       CircleAvatar(
-                                                        backgroundColor: AppColors
-                                                            .primary
-                                                            .withValues(
-                                                                alpha: 0.12),
-                                                        child: const Icon(
+                                                        backgroundColor:
+                                                            (isInactive
+                                                                    ? AppColors
+                                                                        .error
+                                                                    : AppColors
+                                                                        .primary)
+                                                                .withValues(
+                                                                    alpha:
+                                                                        0.12),
+                                                        child: Icon(
                                                           Icons
                                                               .medication_liquid_rounded,
-                                                          color:
-                                                              AppColors.primary,
+                                                          color: isInactive
+                                                              ? AppColors.error
+                                                              : AppColors
+                                                                  .primary,
                                                         ),
                                                       ),
                                                       const SizedBox(width: 12),
@@ -833,7 +987,7 @@ class _MedicinesViewState extends State<MedicinesView>
                                                             const SizedBox(
                                                                 height: 4),
                                                             Text(
-                                                              'ĐVT: ${item.baseUnit} • Khả dụng: ${item.availableQuantity}'
+                                                              'ĐVT: ${item.baseUnit} • Giá: ${item.salePrice.toVnd()} • Khả dụng: ${item.availableQuantity}'
                                                               '${item.expiredQuantity > 0 ? ' • Hết hạn: ${item.expiredQuantity}' : ''}',
                                                               style: context
                                                                   .textTheme
@@ -847,26 +1001,106 @@ class _MedicinesViewState extends State<MedicinesView>
                                                         ),
                                                       ),
                                                       const SizedBox(width: 8),
-                                                      IconButton(
-                                                        tooltip:
-                                                            'Quy đổi đơn vị',
-                                                        onPressed: () =>
-                                                            _showUnitConversionsSheet(
-                                                                context, item),
-                                                        icon: const Icon(
-                                                          Icons
-                                                              .swap_horiz_rounded,
-                                                          color: AppColors
-                                                              .secondary,
-                                                        ),
-                                                      ),
                                                       StatusBadge(
-                                                        label: lowStock
-                                                            ? 'Tồn thấp'
-                                                            : 'Sẵn sàng',
-                                                        color: lowStock
-                                                            ? AppColors.warning
-                                                            : AppColors.success,
+                                                        label: badgeLabel,
+                                                        color: badgeColor,
+                                                      ),
+                                                      PopupMenuButton<String>(
+                                                        tooltip: 'Thao tác',
+                                                        onSelected:
+                                                            (action) async {
+                                                          if (action ==
+                                                              'edit') {
+                                                            _showMedicineFormDialog(
+                                                              context,
+                                                              existing: item,
+                                                            );
+                                                          } else if (action ==
+                                                              'units') {
+                                                            _showUnitConversionsSheet(
+                                                              context,
+                                                              item,
+                                                            );
+                                                          } else if (action ==
+                                                              'toggle') {
+                                                            final err = await vm
+                                                                .toggleMedicineStatus(
+                                                              item.medicineId,
+                                                            );
+                                                            if (context
+                                                                .mounted) {
+                                                              context.showSnack(
+                                                                err ??
+                                                                    (isInactive
+                                                                        ? 'Đã kích hoạt lại ${item.medicineName}'
+                                                                        : 'Đã ngừng kinh doanh ${item.medicineName}'),
+                                                                isError:
+                                                                    err != null,
+                                                              );
+                                                            }
+                                                          }
+                                                        },
+                                                        itemBuilder: (_) => [
+                                                          const PopupMenuItem(
+                                                            value: 'edit',
+                                                            child: Row(
+                                                              children: [
+                                                                Icon(
+                                                                  Icons
+                                                                      .edit_outlined,
+                                                                  size: 18,
+                                                                ),
+                                                                SizedBox(
+                                                                    width: 8),
+                                                                Text(
+                                                                    'Sửa thuốc'),
+                                                              ],
+                                                            ),
+                                                          ),
+                                                          const PopupMenuItem(
+                                                            value: 'units',
+                                                            child: Row(
+                                                              children: [
+                                                                Icon(
+                                                                  Icons
+                                                                      .swap_horiz_rounded,
+                                                                  size: 18,
+                                                                ),
+                                                                SizedBox(
+                                                                    width: 8),
+                                                                Text(
+                                                                    'Quy đổi đơn vị'),
+                                                              ],
+                                                            ),
+                                                          ),
+                                                          PopupMenuItem(
+                                                            value: 'toggle',
+                                                            child: Row(
+                                                              children: [
+                                                                Icon(
+                                                                  isInactive
+                                                                      ? Icons
+                                                                          .play_circle_outline_rounded
+                                                                      : Icons
+                                                                          .pause_circle_outline_rounded,
+                                                                  size: 18,
+                                                                  color: isInactive
+                                                                      ? AppColors
+                                                                          .success
+                                                                      : AppColors
+                                                                          .error,
+                                                                ),
+                                                                const SizedBox(
+                                                                    width: 8),
+                                                                Text(
+                                                                  isInactive
+                                                                      ? 'Kích hoạt lại'
+                                                                      : 'Ngừng kinh doanh',
+                                                                ),
+                                                              ],
+                                                            ),
+                                                          ),
+                                                        ],
                                                       ),
                                                     ],
                                                   ),
