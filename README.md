@@ -124,19 +124,16 @@ cp gateway/PharmacyManagement-Gateway/.env.example gateway/PharmacyManagement-Ga
 - `SOA_PHARMACY_MANAGEMENT_AUTH_JWT_SIGNER_KEY` *(phải trùng với key của Auth Service)*
 - `SOA_PHARMACY_MANAGEMENT_GATEWAY_AUTH_URL`, `SOA_PHARMACY_MANAGEMENT_GATEWAY_CORE_URL`, `SOA_PHARMACY_MANAGEMENT_GATEWAY_SALE_URL`, `SOA_PHARMACY_MANAGEMENT_GATEWAY_REPORT_URL` *(mặc định dùng `localhost` khi chạy ngoài Docker; trong Docker Compose sẽ tự động được override)*
 
-### 3. Chạy Eureka, Gateway & 3 instances Auth Service với Docker Compose
+### 3. Chạy Gateway & Auth Service với Docker Compose
 
-`docker-compose.yml` khởi chạy `eureka-server` (`:8761`), `auth-service` (**3 replicas**, ánh xạ port host `8100-8102:8100`) và `gateway` (`:8000`) trên network `pharmacy-network`. Gateway sử dụng Spring Cloud LoadBalancer + Eureka để cân bằng tải các request `/api/auth/**` qua cả 3 instance `PharmacyManagement-Auth`, còn các service chưa container hoá còn lại định tuyến tới `host.docker.internal` (có thể override qua biến `SOA_PHARMACY_MANAGEMENT_GATEWAY_*_URL`):
+`docker-compose.yml` khởi chạy `auth-service` (`:8100`, 1 instance) và `gateway` (`:8000`) trên network `pharmacy-network` (tắt Eureka client trong container qua `EUREKA_CLIENT_ENABLED=false`). Gateway định tuyến trực tiếp các request `/api/auth/**` tới `http://auth-service:8100`, còn các service chưa container hoá còn lại định tuyến tới `host.docker.internal` (có thể override qua biến `SOA_PHARMACY_MANAGEMENT_GATEWAY_*_URL`):
 
 ```bash
 docker compose up --build -d
 ```
 
 - **API Gateway**: `http://localhost:8000`
-- **Eureka Dashboard**: `http://localhost:8761`
-- **Auth Service (3 instances)**: `http://localhost:8100`, `http://localhost:8101`, `http://localhost:8102` (kiểm tra load balancing qua `GET http://localhost:8000/api/auth/instance`)
-
-Nếu chạy trực tiếp ngoài Docker (3 tiến trình local), khởi chạy Eureka Server trước rồi chạy 3 instance Auth Service với `SERVER_PORT=8100`, `8101`, `8102`.
+- **Auth Service**: `http://localhost:8100`
 
 Dừng và gỡ containers:
 

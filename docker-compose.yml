@@ -8,6 +8,12 @@ services:
       - "8761:8761"
     environment:
       EUREKA_INSTANCE_HOSTNAME: eureka-server
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8761/ > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     restart: unless-stopped
     networks:
       - pharmacy-network
@@ -23,7 +29,14 @@ services:
     environment:
       SOA_PHARMACY_MANAGEMENT_EUREKA_URL: http://eureka-server:8761/eureka/
     depends_on:
-      - eureka-server
+      eureka-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8100/api/auth/instance > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     deploy:
       replicas: 3
     restart: unless-stopped
@@ -38,6 +51,12 @@ services:
     ports:
       - "8200:8200"
       - "5001:5001"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8200 && exec 3<>/dev/tcp/127.0.0.1/5001"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     restart: unless-stopped
     networks:
       - pharmacy-network
@@ -56,7 +75,14 @@ services:
       SOA_PHARMACY_MANAGEMENT_SALES_CORE_SERVICE_URL: http://core-service:8200
       SOA_PHARMACY_MANAGEMENT_SALES_CORE_GRPC_URL: core-service:5001
     depends_on:
-      - core-service
+      core-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8300/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     restart: unless-stopped
     networks:
       - pharmacy-network
@@ -97,11 +123,14 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
-      - eureka-server
-      - auth-service
-      - core-service
-      - sales-service
-      - reporting-service
+      eureka-server:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+      core-service:
+        condition: service_healthy
+      sales-service:
+        condition: service_healthy
     restart: unless-stopped
     networks:
       - pharmacy-network
