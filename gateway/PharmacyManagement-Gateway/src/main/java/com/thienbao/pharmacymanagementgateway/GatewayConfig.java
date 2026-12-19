@@ -128,8 +128,8 @@ public class GatewayConfig {
 	@AllArgsConstructor
 	private enum Header {
 		USER_ID("X-User-Id"),
-		USERNAME("X-Username"),
-		ROLE("X-Role");
+		USER_USERNAME("X-User-Username"),
+		USER_ROLE("X-User-Role");
 
 		String value;
 	}
@@ -150,11 +150,11 @@ public class GatewayConfig {
 				.filter(rateLimitFilter(service))
 				.filter(stripDownstreamCorsHeadersFilter());
 
-//		if (service.isLoadBalanced()) {
-//			builder.filter(
-//					LoadBalancerFilterFunctions.lb(service.getNameForEureka())
-//			);
-//		}
+		if (service.isLoadBalanced()) {
+			builder.filter(
+					LoadBalancerFilterFunctions.lb(service.getNameForEureka())
+			);
+		}
 
 		return builder.build();
 	}
@@ -226,8 +226,9 @@ public class GatewayConfig {
 		) {
 			requestBuilder.headers(headers -> {
 				headers.set(Header.USER_ID.getValue(), String.valueOf(jwtService.extractUserIdFromJwt(jwt)));
-				headers.set(Header.USERNAME.getValue(), jwtService.extractUsernameFromJwt(jwt));
-				headers.set(Header.ROLE.getValue(), jwtService.extractRoleFromJwt(jwt));
+				headers.set(Header.USER_USERNAME.getValue(), jwtService.extractUsernameFromJwt(jwt));
+				headers.set(Header.USER_ROLE.getValue(), jwtService.extractRoleFromJwt(jwt));
+				System.out.println("Role: " + headers.get(Header.USER_ROLE.getValue()));
 			});
 		}
 	}

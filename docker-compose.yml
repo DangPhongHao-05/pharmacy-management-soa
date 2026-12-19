@@ -1,15 +1,44 @@
 services:
+  eureka-server:
+    build:
+      context: ./gateway/PharmacyManagement-Eureka
+      dockerfile: Dockerfile
+    container_name: pharmacy-eureka-server
+    ports:
+      - "8761:8761"
+    environment:
+      EUREKA_INSTANCE_HOSTNAME: eureka-server
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8761/ > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      - pharmacy-network
+
   auth-service:
     build:
       context: ./services/auth-service/PharmacyManagement-Auth
       dockerfile: Dockerfile
-    container_name: pharmacy-auth-service
     ports:
-      - "8100:8100"
+      - "8100-8102:8100"
     env_file:
       - ./services/auth-service/PharmacyManagement-Auth/.env
     environment:
-      EUREKA_CLIENT_ENABLED: "false"
+      SOA_PHARMACY_MANAGEMENT_EUREKA_URL: http://eureka-server:8761/eureka/
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8100/api/auth/instance > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    deploy:
+      replicas: 3
     restart: unless-stopped
     networks:
       - pharmacy-network
@@ -22,6 +51,12 @@ services:
     ports:
       - "8200:8200"
       - "5001:5001"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8200 && exec 3<>/dev/tcp/127.0.0.1/5001"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     restart: unless-stopped
     networks:
       - pharmacy-network
@@ -40,7 +75,14 @@ services:
       SOA_PHARMACY_MANAGEMENT_SALES_CORE_SERVICE_URL: http://core-service:8200
       SOA_PHARMACY_MANAGEMENT_SALES_CORE_GRPC_URL: core-service:5001
     depends_on:
-      - core-service
+      core-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8300/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     restart: unless-stopped
     networks:
       - pharmacy-network
@@ -55,7 +97,7 @@ services:
     env_file:
       - ./gateway/PharmacyManagement-Gateway/.env
     environment:
-      EUREKA_CLIENT_ENABLED: "false"
+      SOA_PHARMACY_MANAGEMENT_EUREKA_URL: http://eureka-server:8761/eureka/
       SOA_PHARMACY_MANAGEMENT_GATEWAY_AUTH_URL: http://auth-service:8100
       SOA_PHARMACY_MANAGEMENT_GATEWAY_CORE_URL: http://core-service:8200
       SOA_PHARMACY_MANAGEMENT_GATEWAY_SALE_URL: http://sales-service:8300
@@ -63,9 +105,14 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
-      - auth-service
-      - core-service
-      - sales-service
+      eureka-server:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+      core-service:
+        condition: service_healthy
+      sales-service:
+        condition: service_healthy
     restart: unless-stopped
     networks:
       - pharmacy-network
