@@ -77,15 +77,45 @@ class UnitConversionResultModel {
   }
 }
 
+class MedicineCatalogModel {
+  final int id;
+  final int categoryId;
+  final String name;
+  final String baseUnit;
+  final double salePrice;
+  final String status;
+
+  const MedicineCatalogModel({
+    required this.id,
+    required this.categoryId,
+    required this.name,
+    required this.baseUnit,
+    required this.salePrice,
+    required this.status,
+  });
+
+  factory MedicineCatalogModel.fromJson(Map<String, dynamic> json) {
+    return MedicineCatalogModel(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      categoryId: (json['categoryId'] as num?)?.toInt() ?? 0,
+      name: json['name'] as String? ?? '',
+      baseUnit: json['baseUnit'] as String? ?? 'Viên',
+      salePrice: (json['salePrice'] as num?)?.toDouble() ?? 0,
+      status: json['status'] as String? ?? 'ACTIVE',
+    );
+  }
+}
+
 class MedicineStockSummaryModel {
   final int medicineId;
+  final int? categoryId;
   final String medicineName;
   final String baseUnit;
   final String status;
   final int totalQuantity;
   final int availableQuantity;
   final int expiredQuantity;
-  // Extended metadata (optional from future Medicines API)
+  // Extended metadata (optional from Medicines API)
   final String? activeIngredient;
   final String? manufacturer;
   final String? categoryName;
@@ -94,6 +124,7 @@ class MedicineStockSummaryModel {
 
   const MedicineStockSummaryModel({
     required this.medicineId,
+    this.categoryId,
     required this.medicineName,
     required this.baseUnit,
     required this.status,
@@ -111,6 +142,7 @@ class MedicineStockSummaryModel {
     final rawUnits = json['units'] as List<dynamic>?;
     return MedicineStockSummaryModel(
       medicineId: (json['medicineId'] as num?)?.toInt() ?? 0,
+      categoryId: (json['categoryId'] as num?)?.toInt(),
       medicineName: json['medicineName'] as String? ?? '',
       baseUnit: json['baseUnit'] as String? ?? 'Viên',
       status: json['status'] as String? ?? 'ACTIVE',

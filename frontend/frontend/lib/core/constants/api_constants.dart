@@ -42,9 +42,11 @@ class ApiConstants {
   static const String signOut = '/api/auth/signout';
   static const String refreshToken = '/api/auth/refresh';
   static const String validateToken = '/api/auth/validate';
-  // Placeholder Auth/User management endpoints (SRS §2.5)
+  // Auth/User management endpoints
   static const String currentUser = '/api/auth/me';
   static const String users = '/api/auth/users';
+  static String lockUser(int id) => '/api/auth/users/$id/lock';
+  static String unlockUser(int id) => '/api/auth/users/$id/unlock';
 
   // Core Service - Inventory (/api/core/inventory)
   static const String inventoryStocks = '/api/core/inventory/stocks';
@@ -73,9 +75,11 @@ class ApiConstants {
   static String unitConversionById(int id) => '/api/core/UnitConversion/$id';
   static const String unitConversionConvert = '/api/core/UnitConversion/convert';
 
-  // Placeholder Core Service endpoints (SRS §2.1, §2.2, §4.1)
+  // Core Service - Medicines & Employees
   static const String medicines = '/api/core/medicines';
   static String medicineById(int id) => '/api/core/medicines/$id';
+  static String toggleMedicineStatus(int id) =>
+      '/api/core/medicines/$id/toggle-status';
   static String medicineUnits(int medicineId) =>
       '/api/core/medicines/$medicineId/units';
   static const String employees = '/api/core/employees';
@@ -93,8 +97,9 @@ class ApiConstants {
   static String salePayosCancel(int saleId, int orderCode) =>
       '/api/sale/sales/$saleId/payments/payos/$orderCode/cancel';
 
-  // Placeholder Reporting Service endpoints (SRS §2.4, §4.4)
+  // Reporting Service endpoints (FastAPI)
   static const String reportSummary = '/api/report/summary';
   static const String reportRevenue = '/api/report/revenue';
   static const String reportTopMedicines = '/api/report/top-medicines';
+  static const String reportInventory = '/api/report/inventory';
 }

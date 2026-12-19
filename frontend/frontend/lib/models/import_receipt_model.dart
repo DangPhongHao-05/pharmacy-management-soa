@@ -46,7 +46,7 @@ class ImportReceiptModel {
   final String? supplierName;
   final int creatorUserId;
   final DateTime createdAt;
-  final String status; // DRAFT, CONFIRMED
+  final String status; // PENDING, CONFIRMED
   final double totalAmount;
   final List<ImportDetailModel> details;
 
@@ -70,7 +70,7 @@ class ImportReceiptModel {
       creatorUserId: (json['creatorUserId'] as num?)?.toInt() ?? 1,
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
           DateTime.now(),
-      status: json['status'] as String? ?? 'DRAFT',
+      status: json['status'] as String? ?? 'PENDING',
       totalAmount: (json['totalAmount'] as num?)?.toDouble() ?? 0,
       details: rawDetails
           .map((e) => ImportDetailModel.fromJson(e as Map<String, dynamic>))

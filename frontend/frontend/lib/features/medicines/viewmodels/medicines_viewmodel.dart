@@ -23,16 +23,65 @@ class MedicinesViewModel extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
+  Future<List<MedicineStockSummaryModel>> _loadMergedMedicines() async {
+    final stockList = await _coreRepository.getStocks(
+      keyword: _keyword,
+      categoryId: _selectedCategoryId,
+    );
+
+    List<MedicineCatalogModel> catalog;
+    try {
+      catalog = await _coreRepository.getMedicines(
+        categoryId: _selectedCategoryId,
+        name: _keyword.trim().isEmpty ? null : _keyword.trim(),
+      );
+    } catch (_) {
+      return stockList;
+    }
+
+    final stockById = {for (final s in stockList) s.medicineId: s};
+    final catNameById = {for (final c in _categories) c.id: c.name};
+    final merged = <MedicineStockSummaryModel>[];
+    final seenIds = <int>{};
+
+    for (final med in catalog) {
+      final stock = stockById[med.id];
+      seenIds.add(med.id);
+      merged.add(
+        MedicineStockSummaryModel(
+          medicineId: med.id,
+          categoryId: med.categoryId,
+          medicineName: med.name,
+          baseUnit: med.baseUnit,
+          status: med.status,
+          totalQuantity: stock?.totalQuantity ?? 0,
+          availableQuantity: stock?.availableQuantity ?? 0,
+          expiredQuantity: stock?.expiredQuantity ?? 0,
+          activeIngredient: stock?.activeIngredient,
+          manufacturer: stock?.manufacturer,
+          categoryName: stock?.categoryName ?? catNameById[med.categoryId],
+          salePrice: med.salePrice,
+          units: stock?.units ?? const [],
+        ),
+      );
+    }
+
+    for (final s in stockList) {
+      if (!seenIds.contains(s.medicineId)) {
+        merged.add(s);
+      }
+    }
+
+    return merged;
+  }
+
   Future<void> loadInitial() async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
     try {
       _categories = await _coreRepository.getCategories();
-      _stocks = await _coreRepository.getStocks(
-        keyword: _keyword,
-        categoryId: _selectedCategoryId,
-      );
+      _stocks = await _loadMergedMedicines();
       _movements = await _coreRepository.getStockMovements();
     } catch (e) {
       _errorMessage = 'Không thể tải dữ liệu từ Core Service: $e';
@@ -57,15 +106,53 @@ class MedicinesViewModel extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
     try {
-      _stocks = await _coreRepository.getStocks(
-        keyword: _keyword,
-        categoryId: _selectedCategoryId,
-      );
+      _stocks = await _loadMergedMedicines();
     } catch (e) {
       _errorMessage = 'Lỗi tìm kiếm thuốc: $e';
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  Future<String?> saveMedicine({
+    int? id,
+    required int categoryId,
+    required String name,
+    required String baseUnit,
+    required int salePrice,
+  }) async {
+    try {
+      if (id == null) {
+        await _coreRepository.createMedicine(
+          categoryId: categoryId,
+          name: name,
+          baseUnit: baseUnit,
+          salePrice: salePrice,
+        );
+      } else {
+        await _coreRepository.updateMedicine(
+          id: id,
+          categoryId: categoryId,
+          name: name,
+          baseUnit: baseUnit,
+          salePrice: salePrice,
+        );
+      }
+      await loadInitial();
+      return null;
+    } catch (e) {
+      return 'Không thể lưu thông tin thuốc: $e';
+    }
+  }
+
+  Future<String?> toggleMedicineStatus(int id) async {
+    try {
+      await _coreRepository.toggleMedicineStatus(id);
+      await loadInitial();
+      return null;
+    } catch (e) {
+      return 'Không thể đổi trạng thái kinh doanh: $e';
     }
   }
 
