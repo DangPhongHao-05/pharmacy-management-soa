@@ -714,9 +714,11 @@ class _SalesPosViewState extends State<SalesPosView>
                 context: context,
                 isScrollControlled: true,
                 useSafeArea: true,
-                builder: (_) => SizedBox(
-                  height: MediaQuery.sizeOf(context).height * 0.72,
-                  child: _buildCartPane(context, vm),
+                builder: (sheetCtx) => Consumer<SalesViewModel>(
+                  builder: (ctx, sheetVm, _) => SizedBox(
+                    height: MediaQuery.sizeOf(ctx).height * 0.72,
+                    child: _buildCartPane(ctx, sheetVm),
+                  ),
                 ),
               );
             },
@@ -937,13 +939,15 @@ class _PaymentDialogState extends State<_PaymentDialog> {
   Widget build(BuildContext context) {
     final cashVal = double.tryParse(_cashCtrl.text.trim()) ?? 0;
     final change = (cashVal - widget.sale.totalPrice).clamp(0, double.infinity);
+    final dialogWidth =
+        (MediaQuery.sizeOf(context).width - 80).clamp(240.0, 420.0);
 
     return AlertDialog(
       title: Text('Thanh toán phiếu #${widget.sale.id}'),
       content: Form(
         key: _formKey,
         child: SizedBox(
-          width: 420,
+          width: dialogWidth,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1105,6 +1109,8 @@ class _PaymentDialogState extends State<_PaymentDialog> {
     final accountNumber = _payosData!['accountNumber'] as String?;
     final description = _payosData!['description'] as String?;
 
+    final qrSize = (MediaQuery.sizeOf(context).width * 0.55).clamp(160.0, 220.0);
+
     return Center(
       child: Column(
         children: [
@@ -1118,7 +1124,7 @@ class _PaymentDialogState extends State<_PaymentDialog> {
             child: QrImageView(
               data: qrString,
               version: QrVersions.auto,
-              size: 220,
+              size: qrSize,
               backgroundColor: Colors.white,
             ),
           ),
@@ -1132,11 +1138,14 @@ class _PaymentDialogState extends State<_PaymentDialog> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
               const SizedBox(width: 8),
-              Text(
-                'Quét mã QR để thanh toán (tự động kiểm tra)',
-                style: context.textTheme.bodySmall?.copyWith(
-                  color: AppColors.primary,
-                  fontWeight: FontWeight.w600,
+              Flexible(
+                child: Text(
+                  'Quét mã QR để thanh toán (tự động kiểm tra)',
+                  textAlign: TextAlign.center,
+                  style: context.textTheme.bodySmall?.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],

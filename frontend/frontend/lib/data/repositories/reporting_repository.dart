@@ -15,11 +15,35 @@ class ReportingRepository {
     this._salesRepository,
   );
 
-  Future<ReportSummaryModel> getSummary() async {
+  Future<ReportSummaryModel> getSummary({
+    int days = 7,
+    bool completedOnly = false,
+    int topLimit = 5,
+    int topDays = 30,
+    int expiringDays = 90,
+    int lowStockThreshold = 50,
+  }) async {
     try {
-      final summary = await _remote.getSummary();
-      final revRaw = await _remote.getRevenueSeries();
-      final topRaw = await _remote.getTopMedicines();
+      final results = await Future.wait([
+        _remote.getSummary(
+          expiringDays: expiringDays,
+          lowStockThreshold: lowStockThreshold,
+          completedOnly: completedOnly,
+        ),
+        _remote.getRevenueSeries(
+          days: days,
+          completedOnly: completedOnly,
+        ),
+        _remote.getTopMedicines(
+          limit: topLimit,
+          days: topDays,
+          completedOnly: completedOnly,
+        ),
+      ]);
+
+      final summary = results[0] as Map<String, dynamic>;
+      final revRaw = results[1] as List<dynamic>;
+      final topRaw = results[2] as List<dynamic>;
 
       return ReportSummaryModel(
         todayRevenue: (summary['todayRevenue'] as num?)?.toDouble() ?? 0,
@@ -48,20 +72,28 @@ class ReportingRepository {
             .toList(),
       );
     } catch (_) {
-      // Aggregate live data from Core Service and Sales Service when Reporting Service is not deployed
+      // Aggregate live data from Core Service and Sales Service when Reporting Service is unreachable
       final now = DateTime.now();
       final stocks = await _coreRepository.getStocks();
-      final expiring = await _coreRepository.getExpiringAlerts(days: 90);
-      final lowStock = await _coreRepository.getLowStockAlerts(threshold: 50);
+      final expiring =
+          await _coreRepository.getExpiringAlerts(days: expiringDays);
+      final lowStock =
+          await _coreRepository.getLowStockAlerts(threshold: lowStockThreshold);
       final sales = await _salesRepository.listSales(limit: 100);
       final imports = await _coreRepository.getImportReceipts();
+
+      bool isCounted(SaleModel s) {
+        if (s.status == 'CANCELLED') return false;
+        if (completedOnly && s.status != 'COMPLETED') return false;
+        return true;
+      }
 
       double todayRevenue = 0;
       double monthRevenue = 0;
       int todayOrders = 0;
 
       for (final s in sales) {
-        if (s.status == 'CANCELLED') continue;
+        if (!isCounted(s)) continue;
         if (s.createdAt.year == now.year && s.createdAt.month == now.month) {
           monthRevenue += s.totalPrice;
           if (s.createdAt.day == now.day) {
@@ -71,14 +103,13 @@ class ReportingRepository {
         }
       }
 
-      // Build last 7 days series from real sales & imports
       final points = <RevenuePointModel>[];
-      for (int i = 6; i >= 0; i--) {
+      for (int i = days - 1; i >= 0; i--) {
         final day = now.subtract(Duration(days: i));
         final dayRev = sales
             .where(
               (s) =>
-                  s.status != 'CANCELLED' &&
+                  isCounted(s) &&
                   s.createdAt.year == day.year &&
                   s.createdAt.month == day.month &&
                   s.createdAt.day == day.day,
@@ -103,27 +134,26 @@ class ReportingRepository {
       }
 
       final topMap = <String, _MedicineAgg>{};
-      for (final SaleModel s in sales.where((s) => s.status != 'CANCELLED')) {
+      for (final SaleModel s in sales.where(isCounted)) {
         for (final d in s.details) {
           final name = d.medicineName ?? 'Thuốc #${d.medicineId}';
-          final current = topMap[name] ?? _MedicineAgg(0, 0);
+          final current = topMap[name] ?? const _MedicineAgg(0, 0);
           topMap[name] = _MedicineAgg(
             current.qty + d.quantityBase,
             current.rev + d.lineTotal,
           );
         }
       }
-      final topList =
-          topMap.entries
-              .map(
-                (e) => TopMedicineModel(
-                  medicineName: e.key,
-                  soldQuantity: e.value.qty,
-                  revenue: e.value.rev,
-                ),
-              )
-              .toList()
-            ..sort((a, b) => b.revenue.compareTo(a.revenue));
+      final topList = topMap.entries
+          .map(
+            (e) => TopMedicineModel(
+              medicineName: e.key,
+              soldQuantity: e.value.qty,
+              revenue: e.value.rev,
+            ),
+          )
+          .toList()
+        ..sort((a, b) => b.revenue.compareTo(a.revenue));
 
       return ReportSummaryModel(
         todayRevenue: todayRevenue,
@@ -133,7 +163,7 @@ class ReportingRepository {
         expiringSoonCount: expiring.length,
         lowStockCount: lowStock.length,
         revenuePoints: points,
-        topMedicines: topList.take(5).toList(),
+        topMedicines: topList.take(topLimit).toList(),
       );
     }
   }
