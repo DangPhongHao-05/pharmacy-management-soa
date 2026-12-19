@@ -18,7 +18,7 @@ import java.util.concurrent.ExecutionException;
 @Configuration
 public class RateLimiterConfig {
 
-	public static final long DEFAULT_CAPACITY = 100;
+	public static final long DEFAULT_CAPACITY = 5;
 	public static final Duration DEFAULT_PERIOD = Duration.ofSeconds(20);
 	public static final String RATE_LIMIT_REMAINING_HEADER = "X-RateLimit-Remaining";
 	public static final String RETRY_AFTER_HEADER = "X-Retry-After";
