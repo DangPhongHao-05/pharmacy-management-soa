@@ -1,0 +1,25 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Flutter Web (Chrome :3200)",
+      "type": "dart",
+      "request": "launch",
+      "deviceId": "chrome",
+      "args": [
+        "--web-port=3200",
+        "--web-hostname=localhost"
+      ]
+    },
+    {
+      "name": "Flutter Web (Server :3200)",
+      "type": "dart",
+      "request": "launch",
+      "deviceId": "web-server",
+      "args": [
+        "--web-port=3200",
+        "--web-hostname=localhost"
+      ]
+    }
+  ]
+}

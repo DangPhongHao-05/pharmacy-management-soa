@@ -8,28 +8,54 @@ import io.github.bucket4j.caffeine.Bucket4jCaffeine;
 import io.github.bucket4j.distributed.AsyncBucketProxy;
 import io.github.bucket4j.distributed.ExpirationAfterWriteStrategy;
 import io.github.bucket4j.distributed.proxy.AsyncProxyManager;
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.time.Duration;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 
+@RequiredArgsConstructor
+@EnableConfigurationProperties(RateLimiterProperties.class)
 @Configuration
 public class RateLimiterConfig {
 
-	public static final long DEFAULT_CAPACITY = 5;
+	public static final long DEFAULT_CAPACITY = 20;
 	public static final Duration DEFAULT_PERIOD = Duration.ofSeconds(20);
 	public static final String RATE_LIMIT_REMAINING_HEADER = "X-RateLimit-Remaining";
 	public static final String RETRY_AFTER_HEADER = "X-Retry-After";
 
-	public static final BucketConfiguration DEFAULT_BUCKET_CONFIGURATION = BucketConfiguration.builder()
-			.addLimit(
-					Bandwidth.builder()
-							.capacity(DEFAULT_CAPACITY)
-							.refillIntervally(DEFAULT_CAPACITY, DEFAULT_PERIOD)
-							.build())
-			.build();
+	private final RateLimiterProperties rateLimiterProperties;
+	private final Map<String, BucketConfiguration> serviceBucketConfigurations = new ConcurrentHashMap<>();
+
+	public BucketConfiguration getBucketConfiguration(String serviceName) {
+		String normalized = serviceName == null ? "default" : serviceName.trim().toLowerCase(Locale.ROOT);
+		return serviceBucketConfigurations.computeIfAbsent(normalized, key -> {
+			RateLimiterProperties.ServiceRateLimit limit = rateLimiterProperties.resolveForService(key);
+			return buildBucketConfiguration(key, limit.getCapacity(), limit.getPeriod());
+		});
+	}
+
+	public static BucketConfiguration buildBucketConfiguration(String serviceName, Long capacity, Duration period) {
+		if (capacity == null || capacity <= 0) {
+			throw new IllegalArgumentException("Rate limit capacity must be > 0 for service: " + serviceName);
+		}
+		if (period == null || period.isZero() || period.isNegative()) {
+			throw new IllegalArgumentException("Rate limit period must be > 0 for service: " + serviceName);
+		}
+		return BucketConfiguration.builder()
+				.addLimit(
+						Bandwidth.builder()
+								.capacity(capacity)
+								.refillIntervally(capacity, period)
+								.build())
+				.build();
+	}
 
 	@Bean
 	public AsyncProxyManager<String> rateLimitProxyManager() {

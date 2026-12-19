@@ -2,6 +2,7 @@ package com.thienbao.pharmacymanagementgateway;
 
 import com.thienbao.pharmacymanagementgateway.config.RateLimiterConfig;
 import com.thienbao.pharmacymanagementgateway.service.JwtService;
+import io.github.bucket4j.BucketConfiguration;
 import io.github.bucket4j.ConsumptionProbe;
 import io.github.bucket4j.distributed.proxy.AsyncProxyManager;
 import lombok.AccessLevel;
@@ -73,6 +74,8 @@ public class GatewayConfig {
 
 	JwtService jwtService;
 	Environment environment;
+	RateLimiterConfig rateLimiterConfig;
+	AsyncProxyManager<String> rateLimitProxyManager;
 
 	public static final String BASE_ADDRESS = "http://localhost";
 
@@ -177,20 +180,20 @@ public class GatewayConfig {
 		};
 	}
 
-	@SuppressWarnings("unchecked")
 	private HandlerFilterFunction<ServerResponse, ServerResponse> rateLimitFilter(Service service) {
+		String serviceKey = service.name().toLowerCase(Locale.ROOT);
+		BucketConfiguration bucketConfiguration = rateLimiterConfig.getBucketConfiguration(serviceKey);
+
 		return (request, next) -> {
 			String remoteAddr = request.servletRequest().getRemoteAddr();
 			if (!StringUtils.hasText(remoteAddr)) {
 				return ServerResponse.status(HttpStatus.FORBIDDEN).build();
 			}
 
-			AsyncProxyManager<String> proxyManager = MvcUtils.getApplicationContext(request)
-					.getBean(AsyncProxyManager.class);
 			ConsumptionProbe probe = RateLimiterConfig.tryConsume(
-					proxyManager,
-					service + ":" + remoteAddr,
-					RateLimiterConfig.DEFAULT_BUCKET_CONFIGURATION
+					rateLimitProxyManager,
+					service.name() + ":" + remoteAddr,
+					bucketConfiguration
 			);
 			String remaining = String.valueOf(probe.getRemainingTokens());
 
