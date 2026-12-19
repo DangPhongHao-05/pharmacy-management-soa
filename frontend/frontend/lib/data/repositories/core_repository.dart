@@ -192,8 +192,55 @@ class CoreRepository {
     return UnitConversionResultModel.fromJson(res);
   }
 
-  Future<void> createMedicine(Map<String, dynamic> body) async {
-    await _remote.createMedicine(body);
+  Future<List<MedicineCatalogModel>> getMedicines({
+    int? categoryId,
+    String? status,
+    String? name,
+  }) async {
+    final list = await _remote.getMedicines(
+      categoryId: categoryId,
+      status: status,
+      name: name,
+    );
+    return list
+        .map((e) => MedicineCatalogModel.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<MedicineCatalogModel> createMedicine({
+    required int categoryId,
+    required String name,
+    required String baseUnit,
+    required int salePrice,
+  }) async {
+    final res = await _remote.createMedicine({
+      'categoryId': categoryId,
+      'name': name,
+      'baseUnit': baseUnit,
+      'salePrice': salePrice,
+    });
+    return MedicineCatalogModel.fromJson(res);
+  }
+
+  Future<MedicineCatalogModel> updateMedicine({
+    required int id,
+    required int categoryId,
+    required String name,
+    required String baseUnit,
+    required int salePrice,
+  }) async {
+    final res = await _remote.updateMedicine(id, {
+      'categoryId': categoryId,
+      'name': name,
+      'baseUnit': baseUnit,
+      'salePrice': salePrice,
+    });
+    return MedicineCatalogModel.fromJson(res);
+  }
+
+  Future<MedicineCatalogModel> toggleMedicineStatus(int id) async {
+    final res = await _remote.toggleMedicineStatus(id);
+    return MedicineCatalogModel.fromJson(res);
   }
 
   Future<List<EmployeeModel>> getEmployees() async {

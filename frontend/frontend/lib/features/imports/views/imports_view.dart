@@ -206,9 +206,9 @@ class _ImportsViewState extends State<ImportsView> {
                     ),
                     const SizedBox(width: 8),
                     FilterChip(
-                      label: const Text('Nháp (DRAFT)'),
-                      selected: vm.statusFilter == 'DRAFT',
-                      onSelected: (_) => vm.loadAll(status: 'DRAFT'),
+                      label: const Text('Nháp (PENDING)'),
+                      selected: vm.statusFilter == 'PENDING',
+                      onSelected: (_) => vm.loadAll(status: 'PENDING'),
                     ),
                     const SizedBox(width: 8),
                     FilterChip(

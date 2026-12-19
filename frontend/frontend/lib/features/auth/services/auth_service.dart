@@ -48,4 +48,28 @@ class AuthService {
       return false;
     }
   }
+
+  Future<Map<String, dynamic>> getUsers({
+    String? role,
+    String? status,
+  }) async {
+    final res = await _client.authDio.get(
+      ApiConstants.users,
+      queryParameters: {
+        if (role != null && role.isNotEmpty) 'role': role,
+        if (status != null && status.isNotEmpty) 'status': status,
+      },
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> lockUser(int id) async {
+    final res = await _client.authDio.patch(ApiConstants.lockUser(id));
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> unlockUser(int id) async {
+    final res = await _client.authDio.patch(ApiConstants.unlockUser(id));
+    return res.data as Map<String, dynamic>;
+  }
 }
