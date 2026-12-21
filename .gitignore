@@ -111,6 +111,7 @@ replay_pid*
 **/android/**/GeneratedPluginRegistrant.java
 *.g.dart
 *.freezed.dart
+frontend/frontend/pubspec.lock
 
 # ==============================================================================
 # 6. NODE.JS / EXPRESS
