@@ -167,6 +167,36 @@ class ReportingRepository {
       );
     }
   }
+  Future<Map<String, dynamic>> getHealth() => _remote.getHealth();
+
+  Future<InventoryReportModel> getInventoryReport({
+    int expiringDays = 90,
+    int lowStockThreshold = 50,
+  }) async {
+    try {
+      final res = await _remote.getInventoryReport(
+        expiringDays: expiringDays,
+        lowStockThreshold: lowStockThreshold,
+      );
+      return InventoryReportModel.fromJson(res);
+    } catch (_) {
+      final results = await Future.wait([
+        _coreRepository.getStocks(),
+        _coreRepository.getExpiringAlerts(days: expiringDays),
+        _coreRepository.getLowStockAlerts(threshold: lowStockThreshold),
+      ]);
+      final stocks = results[0] as List<dynamic>;
+      final expiring = results[1] as List<dynamic>;
+      final lowStock = results[2] as List<dynamic>;
+      return InventoryReportModel(
+        totalMedicines: stocks.length,
+        expiringSoonCount: expiring.length,
+        lowStockCount: lowStock.length,
+        expiringBatches: expiring.cast(),
+        lowStockItems: lowStock.cast(),
+      );
+    }
+  }
 }
 
 class _MedicineAgg {

@@ -1,0 +1,6 @@
+@import "tailwindcss";
+@import "./styles/liquid-glass.css";
+
+.overflow-wrap-anywhere {
+  overflow-wrap: anywhere;
+}

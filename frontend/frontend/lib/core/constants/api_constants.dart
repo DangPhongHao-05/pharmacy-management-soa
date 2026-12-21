@@ -42,8 +42,13 @@ class ApiConstants {
   static const String signOut = '/api/auth/signout';
   static const String refreshToken = '/api/auth/refresh';
   static const String validateToken = '/api/auth/validate';
-  // Auth/User management endpoints
-  static const String currentUser = '/api/auth/me';
+  static const String currentUser = '/api/auth/user';
+  static const String updateProfile = '/api/auth/profile';
+  static const String changePassword = '/api/auth/change-password';
+  static const String sendEmailVerification =
+      '/api/auth/email/send-verification';
+  static const String verifyEmail = '/api/auth/email/verify';
+  static const String authInstance = '/api/auth/instance';
   static const String users = '/api/auth/users';
   static String lockUser(int id) => '/api/auth/users/$id/lock';
   static String unlockUser(int id) => '/api/auth/users/$id/unlock';
@@ -98,6 +103,7 @@ class ApiConstants {
       '/api/sale/sales/$saleId/payments/payos/$orderCode/cancel';
 
   // Reporting Service endpoints (FastAPI)
+  static const String reportHealth = '/api/report/health';
   static const String reportSummary = '/api/report/summary';
   static const String reportRevenue = '/api/report/revenue';
   static const String reportTopMedicines = '/api/report/top-medicines';

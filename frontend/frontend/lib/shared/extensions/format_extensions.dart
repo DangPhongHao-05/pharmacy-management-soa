@@ -14,5 +14,6 @@ extension CurrencyFormatX on num {
 extension DateFormatX on DateTime {
   String toDdMmYyyy() => DateFormat('dd/MM/yyyy').format(this);
   String toDdMmYyyyHm() => DateFormat('dd/MM/yyyy HH:mm').format(this);
+  String toDateTimeShort() => DateFormat('dd/MM/yyyy HH:mm').format(this);
   String toIsoDateOnly() => DateFormat('yyyy-MM-dd').format(this);
 }

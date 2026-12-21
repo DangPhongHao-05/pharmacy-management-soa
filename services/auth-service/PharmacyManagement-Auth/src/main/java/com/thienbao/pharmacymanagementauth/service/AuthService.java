@@ -1,6 +1,7 @@
 package com.thienbao.pharmacymanagementauth.service;
 
 import com.thienbao.pharmacymanagementauth.constant.WarningConstant;
+import com.thienbao.pharmacymanagementauth.dto.changepassword.ChangePasswordRequestDto;
 import com.thienbao.pharmacymanagementauth.dto.request.SignUpRequestDto;
 import com.thienbao.pharmacymanagementauth.dto.request.SignUpResponseDto;
 import com.thienbao.pharmacymanagementauth.dto.response.UserResponseDto;
@@ -12,19 +13,25 @@ import com.thienbao.pharmacymanagementauth.entity.RefreshToken;
 import com.thienbao.pharmacymanagementauth.entity.User;
 import com.thienbao.pharmacymanagementauth.exception.entity.GlobalException;
 import com.thienbao.pharmacymanagementauth.mapper.UserMapper;
+import com.thienbao.pharmacymanagementauth.oauth2.entity.GoogleUser;
+import com.thienbao.pharmacymanagementauth.oauth2.entity.MezonUser;
+import com.thienbao.pharmacymanagementauth.oauth2.entity.OAuthUser;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @SuppressWarnings({WarningConstant.SPELL_CHECKING_INSPECTION})
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 @RequiredArgsConstructor
@@ -42,6 +49,7 @@ public class AuthService {
 	 * SignIn
 	 */
 
+	@Transactional
 	public SignInResponseDto signInInternal(SignInRequestDto request) {
 		authenticate(request.getUsername(), request.getPassword());
 
@@ -56,14 +64,47 @@ public class AuthService {
 		authenticationManager.authenticate(usernamePasswordAuthenticationToken);
 	}
 
+	@Transactional
+	public SignInResponseDto signInGoogle(GoogleUser googleUser) {
+		return signInOAuth(googleUser);
+	}
+
+	@Transactional
+	public SignInResponseDto signInMezon(MezonUser mezonUser) {
+		return signInOAuth(mezonUser);
+	}
+
+	private SignInResponseDto signInOAuth(OAuthUser oAuthUser) {
+		SignUpRequestDto signUpRequest = SignUpRequestDto.builder()
+				.provider(oAuthUser.getProvider())
+				.providerId(oAuthUser.getSub())
+				.username(oAuthUser.getCustomUsername())
+				.displayName(oAuthUser.getDisplayName())
+				.avatarUrl(oAuthUser.getAvatarUrl())
+				.email(oAuthUser.getEmail())
+				.build();
+
+		return signIn(signUpRequest);
+	}
+
+	private SignInResponseDto signIn(SignUpRequestDto signUpRequest) {
+		SignUpResponseDto signUpResponseDto = signUpOAuth(signUpRequest);
+
+		return signIn(signUpResponseDto.getUserId(), signUpResponseDto.getUsername());
+	}
+
 	private SignInResponseDto signIn(
 			Long userId,
 			String username
 	) {
-		User.Role role = userService.findRoleByUsernameOrThrow(username);
+		User user = userService.findByIdOrThrow(userId);
+		if (user.getStatus() != User.Status.ACTIVE) {
+			throw new GlobalException(GlobalException.Type.FORBIDDEN, "User account is locked");
+		}
 
-		String accessToken = jwtService.generateAccessToken(userId, username, role.name());
-		String refreshToken = jwtService.generateRefreshToken(userId, username, role.name());
+		String role = user.getRole().name();
+		String accessToken = jwtService.generateAccessToken(userId, username, role);
+		String refreshToken = jwtService.generateRefreshToken(userId, username, role);
 
 		refreshTokenService.save(
 				RefreshToken.builder()
@@ -78,7 +119,23 @@ public class AuthService {
 				.build();
 	}
 
+	private SignUpResponseDto signUpOAuth(SignUpRequestDto request) {
+		if (userService.existsByProviderId(request.getProviderId())) {
+			User currentUser = userService.findByProviderIdOrThrow(request.getProviderId());
+
+			return SignUpResponseDto.builder()
+					.userId(currentUser.getId())
+					.username(currentUser.getUsername())
+					.build();
+		}
+
+		return signUp(request);
+	}
+
+	@Transactional
 	public SignUpResponseDto signUpInternal(SignUpRequestDto request) {
+		request.setProvider(User.Provider.INTERNAL);
+		request.setProviderId(null);
 		return signUp(request);
 	}
 
@@ -91,46 +148,54 @@ public class AuthService {
 				.build();
 	}
 
+	@Transactional
 	public SignOutResponseDto signOut(
 			Authentication authentication,
 			String rawRefreshToken
 	) {
-		try {
-			Jwt refreshTokenJwt = null;
-			if (rawRefreshToken != null && !rawRefreshToken.isEmpty()) {
+		Jwt refreshTokenJwt = null;
+		if (rawRefreshToken != null && !rawRefreshToken.isBlank()) {
+			try {
 				refreshTokenJwt = jwtService.extractJwtFromRefreshToken(rawRefreshToken);
 				refreshTokenService.revokeByJti(jwtService.extractJtiFromJwt(refreshTokenJwt));
+			} catch (JwtException | GlobalException e) {
+				log.warn("Ignoring invalid or already revoked refresh token during sign-out: {}", e.getMessage());
 			}
+		}
 
-			Jwt accessTokenJwt = jwtService.extractJwtFromAuthentication(authentication);
+		Jwt accessTokenJwt = jwtService.extractJwtFromAuthentication(authentication);
+		String accessJti = jwtService.extractJtiFromJwt(accessTokenJwt);
 
+		if (!invalidatedAccessTokenService.isInvalidated(accessJti)) {
 			InvalidatedAccessToken newInvalidatedAccessToken = InvalidatedAccessToken.builder()
-					.jti(jwtService.extractJtiFromJwt(accessTokenJwt))
+					.jti(accessJti)
 					.expiryDate(jwtService.extractExpiryFromJwt(accessTokenJwt))
 					.build();
 			invalidatedAccessTokenService.save(newInvalidatedAccessToken);
-
-			if (refreshTokenJwt == null) {
-				return SignOutResponseDto.builder()
-						.signedOutAccessToken(jwtService.extractTokenFromJwt(accessTokenJwt))
-						.build();
-			} else {
-				return SignOutResponseDto.builder()
-						.signedOutAccessToken(jwtService.extractTokenFromJwt(accessTokenJwt))
-						.signedOutRefreshToken(jwtService.extractTokenFromJwt(refreshTokenJwt))
-						.build();
-			}
-		} catch (Exception e) {
-			throw new GlobalException(GlobalException.Type.INTERNAL_SERVER_ERROR, "Internal server error");
 		}
+
+		if (refreshTokenJwt == null) {
+			return SignOutResponseDto.builder()
+					.signedOutAccessToken(jwtService.extractTokenFromJwt(accessTokenJwt))
+					.build();
+		}
+		return SignOutResponseDto.builder()
+				.signedOutAccessToken(jwtService.extractTokenFromJwt(accessTokenJwt))
+				.signedOutRefreshToken(jwtService.extractTokenFromJwt(refreshTokenJwt))
+				.build();
 	}
 
-	public Authentication getAuthentication() {
+	private Authentication requireJwtAuthentication() {
 		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 
 		if (!(authentication instanceof JwtAuthenticationToken)) {
 			throw new GlobalException(GlobalException.Type.INVALID_AUTHENTICATION, "Unauthorized");
 		}
+		return authentication;
+	}
+
+	public Authentication getAuthentication() {
+		Authentication authentication = requireJwtAuthentication();
 		String jti = jwtService.extractJtiFromAuthentication(authentication);
 		if (invalidatedAccessTokenService.isInvalidated(jti)) {
 			throw new GlobalException(GlobalException.Type.INVALID_AUTHENTICATION, "Unauthorized");
@@ -139,7 +204,19 @@ public class AuthService {
 		return authentication;
 	}
 
-	@Transactional
+	/**
+	 * Extracts the verified JWT authentication from SecurityContext without repeating the JTI
+	 * blacklist query when {@code @PreAuthorize("@TokenSecurity.isValid()")} has already executed.
+	 */
+	public Authentication getAuthenticatedAuthentication() {
+		return requireJwtAuthentication();
+	}
+
+	public Long getAuthenticatedUserId() {
+		return jwtService.extractUserIdFromAuthentication(requireJwtAuthentication());
+	}
+
+	@Transactional(readOnly = true)
 	public UserResponseDto getCurrentUser(Authentication authentication) {
 		Long userId = jwtService.extractUserIdFromAuthentication(authentication);
 		User user = userService.findByUserIdOrThrow(userId);
@@ -148,21 +225,28 @@ public class AuthService {
 
 	@Transactional
 	public SignInResponseDto refresh(String rawRefreshToken) {
-		String jti = jwtService.extractJtiFromRefreshToken(rawRefreshToken);
+		if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
+			throw new GlobalException(GlobalException.Type.INVALID_AUTHENTICATION, "Refresh token is required");
+		}
 
-		refreshTokenService.throwIfIsRevoked(jti);
-		refreshTokenService.throwIfIsExpired(jti);
+		Jwt refreshJwt;
+		try {
+			refreshJwt = jwtService.extractJwtFromRefreshToken(rawRefreshToken.trim());
+		} catch (JwtException e) {
+			throw new GlobalException(GlobalException.Type.INVALID_AUTHENTICATION, "Invalid or expired refresh token", e);
+		}
 
-		Long userId = jwtService.extractUserIdFromRefreshToken(rawRefreshToken);
+		String jti = jwtService.extractJtiFromJwt(refreshJwt);
+		refreshTokenService.validateAndRevoke(jti);
+
+		Long userId = jwtService.extractUserIdFromJwt(refreshJwt);
 		User user = userService.findByUserIdOrThrow(userId);
 		if (user.getStatus() != User.Status.ACTIVE) {
 			throw new GlobalException(GlobalException.Type.FORBIDDEN, "User account is locked");
 		}
 
-		refreshTokenService.revokeByJti(jti);
-
-		String username = jwtService.extractUsernameFromRefreshToken(rawRefreshToken);
-		String role = jwtService.extractRoleFromRefreshToken(rawRefreshToken);
+		String username = jwtService.extractUsernameFromJwt(refreshJwt);
+		String role = user.getRole().name();
 
 		String newAccessToken = jwtService.generateAccessToken(userId, username, role);
 		String newRefreshToken = jwtService.generateRefreshToken(userId, username, role);
@@ -180,50 +264,26 @@ public class AuthService {
 				.build();
 	}
 
-	/*
-	noinspection
-	@Deprecated
-	public SignOutResponseDto signOut(SignOutRequestDto request) {
+	@Transactional
+	public void changePassword(Authentication authentication, ChangePasswordRequestDto request) {
+		String username = jwtService.extractUsernameFromAuthentication(authentication);
+		User user = userService.findByUsernameOrThrow(username);
+
+		if (user.getPasswordHash() == null) {
+			throw new GlobalException(GlobalException.Type.INVALID_REQUEST, "Tài khoản đăng nhập qua " + user.getProvider() + " không sử dụng mật khẩu");
+		}
+
+		if (request.getNewPassword() == null || request.getNewPassword().trim().length() < 6) {
+			throw new GlobalException(GlobalException.Type.INVALID_REQUEST, "Mật khẩu mới phải có ít nhất 6 ký tự");
+		}
+
 		try {
-			SignedJWT signedJWT = verifyToken(request.getAccessToken());
-
-			String jti = signedJWT.getJWTClaimsSet().getJWTID();
-			Date expiryDate = signedJWT.getJWTClaimsSet().getExpirationTime();
-
-			InvalidatedAccessToken newInvalidatedToken = InvalidatedAccessToken.builder()
-					.jti(jti)
-					.expiryDate(expiryDate.toInstant())
-					.build();
-			InvalidatedAccessToken responseInvalidatedToken = invalidatedTokenService.save(newInvalidatedToken);
-
-			return SignOutResponseDto.builder()
-					.invalidatedToken(request.getAccessToken())
-					.build();
-		} catch (Exception e) {
-			throw new GlobalException(GlobalException.Type.INTERNAL_SERVER_ERROR, "Internal server error");
-		}
-	}
-	*/
-
-	/*
-	noinspection
-	@Deprecated
-	private SignedJWT verifyToken(String token) throws JOSEException, ParseException {
-		JWSVerifier verifier = new MACVerifier(JwtConstant.SIGNER_KEY.getBytes());
-
-		SignedJWT signedJWT = SignedJWT.parse(token);
-
-		Date expiryTime = signedJWT.getJWTClaimsSet().getExpirationTime();
-
-		var verified = signedJWT.verify(verifier);
-
-		if (!(verified && expiryTime.after(new Date()))) {
-			//Exception throw
-			return null;
+			authenticate(username, request.getOldPassword());
+		} catch (AuthenticationException e) {
+			throw new GlobalException(GlobalException.Type.INVALID_REQUEST, "Mật khẩu cũ không chính xác");
 		}
 
-		return signedJWT;
+		userService.updatePassword(username, request.getNewPassword());
 	}
-	*/
 
 }

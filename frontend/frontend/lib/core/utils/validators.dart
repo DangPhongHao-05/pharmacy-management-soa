@@ -39,6 +39,17 @@ class Validators {
     return null;
   }
 
+  static String? positiveNumber(String? value, {String label = 'Giá trị'}) {
+    if (value == null || value.trim().isEmpty) {
+      return 'Vui lòng nhập $label';
+    }
+    final parsed = double.tryParse(value.trim());
+    if (parsed == null || parsed <= 0) {
+      return '$label phải lớn hơn 0';
+    }
+    return null;
+  }
+
   static String? nonNegativeNumber(String? value, {String label = 'Giá trị'}) {
     if (value == null || value.trim().isEmpty) {
       return 'Vui lòng nhập $label';

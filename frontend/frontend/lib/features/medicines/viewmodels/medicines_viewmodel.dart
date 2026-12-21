@@ -10,8 +10,14 @@ class MedicinesViewModel extends ChangeNotifier {
   List<MedicineCategoryModel> _categories = [];
   List<StockMovementModel> _movements = [];
   int? _selectedCategoryId;
+  String? _statusFilter;
   String _keyword = '';
+  int? _movementMedicineId;
+  String? _movementType;
+  DateTime? _movementFromDate;
+  DateTime? _movementToDate;
   bool _isLoading = false;
+  bool _isMovementsLoading = false;
   String? _errorMessage;
 
   MedicinesViewModel(this._coreRepository);
@@ -20,7 +26,13 @@ class MedicinesViewModel extends ChangeNotifier {
   List<MedicineCategoryModel> get categories => _categories;
   List<StockMovementModel> get movements => _movements;
   int? get selectedCategoryId => _selectedCategoryId;
+  String? get statusFilter => _statusFilter;
+  int? get movementMedicineId => _movementMedicineId;
+  String? get movementType => _movementType;
+  DateTime? get movementFromDate => _movementFromDate;
+  DateTime? get movementToDate => _movementToDate;
   bool get isLoading => _isLoading;
+  bool get isMovementsLoading => _isMovementsLoading;
   String? get errorMessage => _errorMessage;
 
   Future<List<MedicineStockSummaryModel>> _loadMergedMedicines() async {
@@ -33,6 +45,7 @@ class MedicinesViewModel extends ChangeNotifier {
     try {
       catalog = await _coreRepository.getMedicines(
         categoryId: _selectedCategoryId,
+        status: _statusFilter,
         name: _keyword.trim().isEmpty ? null : _keyword.trim(),
       );
     } catch (_) {
@@ -66,9 +79,11 @@ class MedicinesViewModel extends ChangeNotifier {
       );
     }
 
-    for (final s in stockList) {
-      if (!seenIds.contains(s.medicineId)) {
-        merged.add(s);
+    if (_statusFilter == null) {
+      for (final s in stockList) {
+        if (!seenIds.contains(s.medicineId)) {
+          merged.add(s);
+        }
       }
     }
 
@@ -82,7 +97,12 @@ class MedicinesViewModel extends ChangeNotifier {
     try {
       _categories = await _coreRepository.getCategories();
       _stocks = await _loadMergedMedicines();
-      _movements = await _coreRepository.getStockMovements();
+      _movements = await _coreRepository.getStockMovements(
+        medicineId: _movementMedicineId,
+        movementType: _movementType,
+        fromDate: _movementFromDate,
+        toDate: _movementToDate,
+      );
     } catch (e) {
       _errorMessage = 'Không thể tải dữ liệu từ Core Service: $e';
     } finally {
@@ -94,13 +114,20 @@ class MedicinesViewModel extends ChangeNotifier {
   Future<void> search({
     String? keyword,
     int? categoryId,
+    String? status,
     bool clearCategory = false,
+    bool clearStatus = false,
   }) async {
     if (keyword != null) _keyword = keyword;
     if (clearCategory) {
       _selectedCategoryId = null;
     } else if (categoryId != null) {
       _selectedCategoryId = categoryId;
+    }
+    if (clearStatus) {
+      _statusFilter = null;
+    } else if (status != null) {
+      _statusFilter = status.isEmpty ? null : status;
     }
     _isLoading = true;
     _errorMessage = null;
@@ -111,6 +138,47 @@ class MedicinesViewModel extends ChangeNotifier {
       _errorMessage = 'Lỗi tìm kiếm thuốc: $e';
     } finally {
       _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadMovements({
+    int? medicineId,
+    String? movementType,
+    DateTime? fromDate,
+    DateTime? toDate,
+    bool clearMedicine = false,
+    bool clearType = false,
+    bool clearDates = false,
+  }) async {
+    if (clearMedicine) {
+      _movementMedicineId = null;
+    } else if (medicineId != null) {
+      _movementMedicineId = medicineId;
+    }
+    if (clearType) {
+      _movementType = null;
+    } else if (movementType != null) {
+      _movementType = movementType.isEmpty ? null : movementType;
+    }
+    if (clearDates) {
+      _movementFromDate = null;
+      _movementToDate = null;
+    } else {
+      if (fromDate != null) _movementFromDate = fromDate;
+      if (toDate != null) _movementToDate = toDate;
+    }
+    _isMovementsLoading = true;
+    notifyListeners();
+    try {
+      _movements = await _coreRepository.getStockMovements(
+        medicineId: _movementMedicineId,
+        movementType: _movementType,
+        fromDate: _movementFromDate,
+        toDate: _movementToDate,
+      );
+    } finally {
+      _isMovementsLoading = false;
       notifyListeners();
     }
   }
@@ -156,8 +224,14 @@ class MedicinesViewModel extends ChangeNotifier {
     }
   }
 
-  Future<List<BatchDetailModel>> loadBatches(int medicineId) {
-    return _coreRepository.getMedicineBatches(medicineId, onlyInStock: false);
+  Future<List<BatchDetailModel>> loadBatches(
+    int medicineId, {
+    bool onlyInStock = false,
+  }) {
+    return _coreRepository.getMedicineBatches(
+      medicineId,
+      onlyInStock: onlyInStock,
+    );
   }
 
   Future<List<MedicineUnitModel>> loadUnitConversions(int medicineId) {
@@ -240,6 +314,29 @@ class MedicinesViewModel extends ChangeNotifier {
       return null;
     } catch (e) {
       return 'Lỗi tạo danh mục: $e';
+    }
+  }
+
+  Future<String?> updateCategory(int id, String name, String slug) async {
+    try {
+      await _coreRepository.updateCategory(id, name, slug);
+      _categories = await _coreRepository.getCategories();
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return 'Lỗi cập nhật danh mục: $e';
+    }
+  }
+
+  Future<String?> deleteCategory(int id) async {
+    try {
+      await _coreRepository.deleteCategory(id);
+      _categories = await _coreRepository.getCategories();
+      if (_selectedCategoryId == id) _selectedCategoryId = null;
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return 'Không thể xóa danh mục (có thể đang chứa thuốc): $e';
     }
   }
 }

@@ -1,0 +1,6 @@
+/* UI Design Minimal. Import this file right after @import "tailwindcss"; */
+@import "@fontsource-variable/inter";
+@import "./lg-tokens.css";
+@import "./lg-tailwind.css";
+@import "./lg-product.css";
+@import "./lg-scroll.css";

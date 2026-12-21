@@ -65,14 +65,20 @@ class CoreRemoteDatasource {
 
   Future<List<dynamic>> getStockMovements({
     int? medicineId,
+    int? batchId,
     String? movementType,
+    DateTime? fromDate,
+    DateTime? toDate,
   }) async {
     final res = await _client.coreDio.get(
       ApiConstants.inventoryMovements,
       queryParameters: {
         'medicineId': ?medicineId,
+        'batchId': ?batchId,
         if (movementType != null && movementType.isNotEmpty)
           'movementType': movementType,
+        if (fromDate != null) 'fromDate': fromDate.toIso8601String(),
+        if (toDate != null) 'toDate': toDate.toIso8601String(),
       },
     );
     return res.data as List<dynamic>;
@@ -87,6 +93,17 @@ class CoreRemoteDatasource {
   Future<Map<String, dynamic>> createCategory(Map<String, dynamic> body) async {
     final res = await _client.coreDio.post(
       ApiConstants.medicineCategories,
+      data: body,
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> updateCategory(
+    int id,
+    Map<String, dynamic> body,
+  ) async {
+    final res = await _client.coreDio.put(
+      ApiConstants.medicineCategoryById(id),
       data: body,
     );
     return res.data as Map<String, dynamic>;
@@ -137,11 +154,27 @@ class CoreRemoteDatasource {
     return res.data as List<dynamic>;
   }
 
+  Future<Map<String, dynamic>> getImportReceiptById(int id) async {
+    final res = await _client.coreDio.get(ApiConstants.importReceiptById(id));
+    return res.data as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> createImportReceipt(
     Map<String, dynamic> body,
   ) async {
     final res = await _client.coreDio.post(
       ApiConstants.importReceipts,
+      data: body,
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> updateImportReceipt(
+    int id,
+    Map<String, dynamic> body,
+  ) async {
+    final res = await _client.coreDio.put(
+      ApiConstants.importReceiptById(id),
       data: body,
     );
     return res.data as Map<String, dynamic>;

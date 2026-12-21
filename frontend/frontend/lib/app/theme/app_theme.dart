@@ -1,211 +1,225 @@
 import 'package:flutter/material.dart';
-import 'app_colors.dart';
+import 'lg_tokens.dart';
 
 class AppTheme {
   AppTheme._();
 
-  static ThemeData get lightTheme {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: AppColors.primary,
-      brightness: Brightness.light,
-      primary: AppColors.primary,
-      secondary: AppColors.secondary,
-      surface: AppColors.lightSurface,
-      error: AppColors.error,
+  static ThemeData get lightTheme => _buildTheme(Brightness.light, LgColors.light);
+  static ThemeData get darkTheme => _buildTheme(Brightness.dark, LgColors.dark);
+
+  static ThemeData _buildTheme(Brightness brightness, LgColors lg) {
+    final isDark = brightness == Brightness.dark;
+    final colorScheme = ColorScheme(
+      brightness: brightness,
+      primary: lg.accentFill,
+      onPrimary: lg.accentInk,
+      secondary: lg.accentStrong,
+      onSecondary: lg.accentInk,
+      error: lg.danger,
+      onError: Colors.white,
+      surface: lg.surface,
+      onSurface: lg.ink,
+      outline: lg.hairlineStrong,
+      outlineVariant: lg.hairline,
+      surfaceContainerHighest: lg.surface3,
+      surfaceContainerHigh: lg.surface2,
+      surfaceContainerLow: lg.canvasSubtle,
     );
+
+    final baseText = isDark
+        ? ThemeData.dark().textTheme
+        : ThemeData.light().textTheme;
 
     return ThemeData(
       useMaterial3: true,
-      brightness: Brightness.light,
+      brightness: brightness,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: AppColors.lightBackground,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.lightSurface,
-        foregroundColor: AppColors.lightTextPrimary,
+      scaffoldBackgroundColor: isDark ? lg.canvas : lg.canvasSubtle,
+      extensions: [lg],
+      textTheme: baseText.copyWith(
+        headlineLarge: LgText.largeTitle(lg),
+        headlineMedium: LgText.title1(lg),
+        headlineSmall: LgText.title1(lg),
+        titleLarge: LgText.title2(lg),
+        titleMedium: LgText.title3(lg),
+        titleSmall: LgText.headline(lg),
+        bodyLarge: LgText.body(lg),
+        bodyMedium: LgText.body(lg),
+        bodySmall: LgText.callout(lg),
+        labelLarge: LgText.headline(lg),
+        labelMedium: LgText.subhead(lg),
+        labelSmall: LgText.caption(lg),
+      ),
+      appBarTheme: AppBarTheme(
+        backgroundColor: lg.surface,
+        foregroundColor: lg.ink,
         elevation: 0,
-        scrolledUnderElevation: 1,
+        scrolledUnderElevation: 0,
         centerTitle: false,
         surfaceTintColor: Colors.transparent,
+        toolbarHeight: LgSpacing.toolbarH,
+        titleTextStyle: LgText.title2(lg),
+        shape: Border(
+          bottom: BorderSide(color: lg.hairline, width: 1),
+        ),
       ),
       cardTheme: CardThemeData(
-        color: AppColors.lightSurface,
+        color: lg.surface,
         elevation: 0,
+        margin: EdgeInsets.zero,
+        surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: AppColors.lightBorder, width: 1),
+          borderRadius: LgRadius.cardAll,
+          side: BorderSide(color: lg.hairline, width: 1),
         ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: lg.surface,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: LgRadius.windowAll,
+          side: BorderSide(color: lg.hairline, width: 1),
+        ),
+        titleTextStyle: LgText.title2(lg),
+        contentTextStyle: LgText.body(lg),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.lightSurfaceVariant,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        fillColor: lg.surface,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        hintStyle: LgText.body(lg, color: lg.ink3),
+        labelStyle: LgText.callout(lg, color: lg.ink2),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.lightBorder),
+          borderRadius: LgRadius.controlAll,
+          borderSide: BorderSide(color: lg.hairlineStrong, width: 1),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.lightBorder),
+          borderRadius: LgRadius.controlAll,
+          borderSide: BorderSide(color: lg.hairlineStrong, width: 1),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+          borderRadius: LgRadius.controlAll,
+          borderSide: BorderSide(color: lg.accentStrong, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.error),
+          borderRadius: LgRadius.controlAll,
+          borderSide: BorderSide(color: lg.danger, width: 1),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: LgRadius.controlAll,
+          borderSide: BorderSide(color: lg.danger, width: 1.5),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
+          backgroundColor: lg.accentFill,
+          foregroundColor: lg.accentInk,
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+          minimumSize: const Size(0, LgSpacing.controlMd),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          shape: const RoundedRectangleBorder(
+            borderRadius: LgRadius.controlAll,
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+          textStyle: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            letterSpacing: -0.04,
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.primary,
-          side: const BorderSide(color: AppColors.primary),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+          foregroundColor: lg.ink,
+          backgroundColor: lg.surface,
+          side: BorderSide(color: lg.hairlineStrong, width: 1),
+          minimumSize: const Size(0, LgSpacing.controlMd),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          shape: const RoundedRectangleBorder(
+            borderRadius: LgRadius.controlAll,
+          ),
+          textStyle: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
           ),
         ),
       ),
-      dividerTheme: const DividerThemeData(
-        color: AppColors.lightBorder,
-        thickness: 1,
-      ),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: AppColors.lightSurface,
-        indicatorColor: AppColors.primary.withValues(alpha: 0.14),
-        labelTextStyle: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.primary,
-            );
-          }
-          return const TextStyle(
-            fontSize: 12,
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: lg.ink2,
+          minimumSize: const Size(0, LgSpacing.controlSm),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          shape: const RoundedRectangleBorder(
+            borderRadius: LgRadius.controlAll,
+          ),
+          textStyle: const TextStyle(
+            fontSize: 13,
             fontWeight: FontWeight.w500,
-            color: AppColors.lightTextSecondary,
-          );
-        }),
+          ),
+        ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: lg.hairline,
+        thickness: 1,
+        space: 1,
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: lg.surface,
+        selectedColor: lg.accent.withValues(alpha: 0.12),
+        side: BorderSide(color: lg.hairlineStrong, width: 1),
+        shape: const RoundedRectangleBorder(borderRadius: LgRadius.controlAll),
+        labelStyle: LgText.subhead(lg, color: lg.ink2),
+        secondaryLabelStyle: LgText.subhead(lg, color: lg.accentStrong),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        backgroundColor: lg.ink,
+        contentTextStyle: TextStyle(color: lg.canvas, fontSize: 13, fontWeight: FontWeight.w500),
+        shape: const RoundedRectangleBorder(borderRadius: LgRadius.cardAll),
       ),
-    );
-  }
-
-  static ThemeData get darkTheme {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: AppColors.primaryLight,
-      brightness: Brightness.dark,
-      primary: AppColors.primaryLight,
-      secondary: AppColors.secondaryLight,
-      surface: AppColors.darkSurface,
-      error: const Color(0xFFF87171),
-    );
-
-    return ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.dark,
-      colorScheme: colorScheme,
-      scaffoldBackgroundColor: AppColors.darkBackground,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.darkSurface,
-        foregroundColor: AppColors.darkTextPrimary,
-        elevation: 0,
-        scrolledUnderElevation: 1,
-        centerTitle: false,
-        surfaceTintColor: Colors.transparent,
-      ),
-      cardTheme: CardThemeData(
-        color: AppColors.darkSurface,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: AppColors.darkBorder, width: 1),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: lg.ink,
+          borderRadius: LgRadius.controlAll,
         ),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: AppColors.darkSurfaceVariant,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.darkBorder),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.darkBorder),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.primaryLight, width: 1.5),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFF87171)),
-        ),
-      ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primaryLight,
-          foregroundColor: AppColors.darkBackground,
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.primaryLight,
-          side: const BorderSide(color: AppColors.primaryLight),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-      ),
-      dividerTheme: const DividerThemeData(
-        color: AppColors.darkBorder,
-        thickness: 1,
+        textStyle: TextStyle(color: lg.canvas, fontSize: 12, fontWeight: FontWeight.w500),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: AppColors.darkSurface,
-        indicatorColor: AppColors.primaryLight.withValues(alpha: 0.2),
+        backgroundColor: lg.surface,
+        indicatorColor: lg.accent.withValues(alpha: 0.12),
+        elevation: 0,
+        height: 60,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return const TextStyle(
-              fontSize: 12,
+            return TextStyle(
+              fontSize: 11,
               fontWeight: FontWeight.w600,
-              color: AppColors.primaryLight,
+              color: lg.accentStrong,
             );
           }
-          return const TextStyle(
-            fontSize: 12,
+          return TextStyle(
+            fontSize: 11,
             fontWeight: FontWeight.w500,
-            color: AppColors.darkTextSecondary,
+            color: lg.ink2,
           );
         }),
       ),
-      snackBarTheme: SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      checkboxTheme: CheckboxThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+        fillColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return lg.accentFill;
+          return lg.surface;
+        }),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.all(Colors.white),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return lg.success;
+          return lg.ink.withValues(alpha: 0.16);
+        }),
+        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
       ),
     );
   }

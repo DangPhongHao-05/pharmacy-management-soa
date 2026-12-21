@@ -30,23 +30,95 @@ class AuthRepository {
       refreshToken: refreshToken,
     );
 
-    final user = _decodeUserFromJwt(accessToken, fallbackUsername: username);
+    UserModel user = _decodeUserFromJwt(accessToken, fallbackUsername: username);
     await _storageService.saveUserJson(user.toJson());
+
+    try {
+      user = await fetchCurrentUser();
+    } catch (_) {
+      // Fall back to decoded JWT user if /api/auth/user is unavailable
+    }
     return user;
   }
 
   Future<void> signUp({
     required String username,
     required String password,
+    String? displayName,
+    String? email,
   }) async {
     final res = await _authService.signUp(
       username: username,
       password: password,
+      displayName: displayName,
+      email: email,
     );
     if (res['success'] != true) {
       throw Exception(res['message'] ?? 'Đăng ký thất bại');
     }
   }
+
+  Future<UserModel> fetchCurrentUser() async {
+    final res = await _authService.getCurrentUser();
+    final data = res['data'] as Map<String, dynamic>?;
+    if (data == null) {
+      throw Exception(res['message'] ?? 'Không tải được hồ sơ người dùng');
+    }
+    final user = UserModel.fromJson(data);
+    await _storageService.saveUserJson(user.toJson());
+    return user;
+  }
+
+  Future<UserModel> updateProfile({
+    String? displayName,
+    String? email,
+  }) async {
+    final res = await _authService.updateProfile(
+      displayName: displayName,
+      email: email,
+    );
+    final data = res['data'] as Map<String, dynamic>?;
+    if (data == null) {
+      throw Exception(res['message'] ?? 'Cập nhật hồ sơ thất bại');
+    }
+    final user = UserModel.fromJson(data);
+    await _storageService.saveUserJson(user.toJson());
+    return user;
+  }
+
+  Future<void> changePassword({
+    required String oldPassword,
+    required String newPassword,
+  }) async {
+    final res = await _authService.changePassword(
+      oldPassword: oldPassword,
+      newPassword: newPassword,
+    );
+    if (res['success'] == false) {
+      throw Exception(res['message'] ?? 'Đổi mật khẩu thất bại');
+    }
+  }
+
+  Future<void> sendEmailVerification({String? email}) async {
+    final res = await _authService.sendEmailVerification(email: email);
+    if (res['success'] == false) {
+      throw Exception(res['message'] ?? 'Gửi mã xác thực thất bại');
+    }
+  }
+
+  Future<UserModel> verifyEmail(String code) async {
+    final res = await _authService.verifyEmail(code);
+    final data = res['data'] as Map<String, dynamic>?;
+    if (data == null) {
+      throw Exception(res['message'] ?? 'Xác thực email thất bại');
+    }
+    final user = UserModel.fromJson(data);
+    await _storageService.saveUserJson(user.toJson());
+    return user;
+  }
+
+  Future<Map<String, dynamic>> getInstanceInfo() =>
+      _authService.getInstanceInfo();
 
   Future<void> signOut() async {
     try {
@@ -100,8 +172,8 @@ class AuthRepository {
             payload['username'] as String? ?? fallbackUsername;
         final role = payload['role'] as String? ??
             (username.toLowerCase().contains('admin')
-                ? 'Admin'
-                : 'Pharmacist');
+                ? 'MANAGER'
+                : 'STAFF');
         return UserModel(
           id: id,
           username: username,
@@ -114,7 +186,7 @@ class AuthRepository {
       id: 1,
       username: fallbackUsername,
       fullName: fallbackUsername,
-      role: 'Pharmacist',
+      role: 'STAFF',
     );
   }
 }

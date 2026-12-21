@@ -22,6 +22,16 @@ class AuthViewModel extends ChangeNotifier {
       _currentUser?.role.toLowerCase() == 'admin' ||
       _currentUser?.role.toLowerCase() == 'manager';
 
+  String _extractError(Object e, String fallback) {
+    if (e is DioException) {
+      if (e.response?.data is Map) {
+        return e.response?.data['message']?.toString() ?? fallback;
+      }
+      return fallback;
+    }
+    return e.toString().replaceFirst('Exception: ', '');
+  }
+
   Future<bool> signIn(String username, String password) async {
     _isLoading = true;
     _errorMessage = null;
@@ -32,14 +42,11 @@ class AuthViewModel extends ChangeNotifier {
         password: password,
       );
       return true;
-    } on DioException catch (e) {
-      final msg = e.response?.data is Map
-          ? (e.response?.data['message']?.toString() ?? 'Lỗi kết nối máy chủ')
-          : 'Không thể kết nối API Gateway (port 8000)';
-      _errorMessage = msg;
-      return false;
     } catch (e) {
-      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _errorMessage = _extractError(
+        e,
+        'Không thể kết nối API Gateway (port 8000)',
+      );
       return false;
     } finally {
       _isLoading = false;
@@ -47,25 +54,94 @@ class AuthViewModel extends ChangeNotifier {
     }
   }
 
-  Future<bool> signUp(String username, String password) async {
+  Future<bool> signUp(
+    String username,
+    String password, {
+    String? displayName,
+    String? email,
+  }) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
     try {
-      await _repository.signUp(username: username.trim(), password: password);
+      await _repository.signUp(
+        username: username.trim(),
+        password: password,
+        displayName: displayName,
+        email: email,
+      );
       return true;
-    } on DioException catch (e) {
-      final msg = e.response?.data is Map
-          ? (e.response?.data['message']?.toString() ?? 'Đăng ký thất bại')
-          : 'Không thể kết nối Auth Service';
-      _errorMessage = msg;
-      return false;
     } catch (e) {
-      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _errorMessage = _extractError(e, 'Không thể kết nối Auth Service');
       return false;
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  Future<void> fetchCurrentUser() async {
+    if (!isAuthenticated) return;
+    try {
+      _currentUser = await _repository.fetchCurrentUser();
+      notifyListeners();
+    } catch (_) {
+      // Keep cached user when offline
+    }
+  }
+
+  Future<String?> updateProfile({String? displayName, String? email}) async {
+    try {
+      _currentUser = await _repository.updateProfile(
+        displayName: displayName,
+        email: email,
+      );
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return _extractError(e, 'Cập nhật hồ sơ thất bại');
+    }
+  }
+
+  Future<String?> changePassword({
+    required String oldPassword,
+    required String newPassword,
+  }) async {
+    try {
+      await _repository.changePassword(
+        oldPassword: oldPassword,
+        newPassword: newPassword,
+      );
+      return null;
+    } catch (e) {
+      return _extractError(e, 'Đổi mật khẩu thất bại');
+    }
+  }
+
+  Future<String?> sendEmailVerification({String? email}) async {
+    try {
+      await _repository.sendEmailVerification(email: email);
+      return null;
+    } catch (e) {
+      return _extractError(e, 'Gửi mã xác thực thất bại');
+    }
+  }
+
+  Future<String?> verifyEmail(String code) async {
+    try {
+      _currentUser = await _repository.verifyEmail(code);
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return _extractError(e, 'Xác thực email thất bại');
+    }
+  }
+
+  Future<Map<String, dynamic>?> getInstanceInfo() async {
+    try {
+      return await _repository.getInstanceInfo();
+    } catch (_) {
+      return null;
     }
   }
 

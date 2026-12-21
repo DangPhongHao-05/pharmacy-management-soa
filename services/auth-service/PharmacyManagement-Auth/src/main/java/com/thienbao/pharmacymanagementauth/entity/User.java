@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 
@@ -41,14 +42,37 @@ public class User implements UserDetails {
 	@Column(name = "id", nullable = false)
 	Long id;
 
-	@Column(name = "display_name", nullable = false)
-	String displayName;
+	@Enumerated(value = EnumType.STRING)
+	@Column(name = "provider", nullable = false)
+	Provider provider;
+
+	public enum Provider {
+		GOOGLE,
+		MEZON,
+		INTERNAL
+	}
+
+	@Column(name = "provider_id", nullable = true, unique = true)
+	String providerId;
 
 	@Column(name = "username", nullable = false, unique = true)
 	String username;
 
 	@Column(name = "password_hash", nullable = true)
 	String passwordHash;
+
+	@Column(name = "display_name", nullable = true)
+	String displayName;
+
+	@Column(name = "avatar_url", nullable = true)
+	String avatarUrl;
+
+	@Column(name = "email", nullable = true)
+	String email;
+
+	@Column(name = "email_verified", nullable = false)
+	@Builder.Default
+	Boolean emailVerified = false;
 
 	@Enumerated(value = EnumType.STRING)
 	@Column(name = "role", nullable = false)
@@ -68,8 +92,17 @@ public class User implements UserDetails {
 		INACTIVE
 	}
 
+	@Column(name = "joined_at", nullable = false, insertable = false, updatable = false)
+	Instant joinedAt;
+
 	@PrePersist
 	public void prePersist() {
+		if (provider == null) {
+			provider = Provider.INTERNAL;
+		}
+		if (emailVerified == null) {
+			emailVerified = false;
+		}
 		if (displayName == null) {
 			displayName = username;
 		}

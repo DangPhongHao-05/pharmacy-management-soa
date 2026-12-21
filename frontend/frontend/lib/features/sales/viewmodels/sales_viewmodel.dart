@@ -24,6 +24,16 @@ class CartItem {
   int get quantityBase => quantity * conversionFactor;
   double get lineTotal => quantity * unitPrice;
 
+  CartItem copyWith({int? quantity, double? unitPrice}) {
+    return CartItem(
+      medicine: medicine,
+      batch: batch,
+      unit: unit,
+      quantity: quantity ?? this.quantity,
+      unitPrice: unitPrice ?? this.unitPrice,
+    );
+  }
+
   Map<String, dynamic> toApiJson() => {
         'medicineId': medicine.medicineId,
         'batchId': batch.batchId,
@@ -40,11 +50,21 @@ class SalesViewModel extends ChangeNotifier {
   final SalesRepository _salesRepository;
   final CoreRepository _coreRepository;
 
+  static const int pageSize = 20;
+
   List<MedicineStockSummaryModel> _medicines = [];
   List<SaleModel> _salesHistory = [];
+  int _totalSales = 0;
+  int _offset = 0;
+  String? _statusFilter;
+  String? _paymentStatusFilter;
+  DateTime? _fromDate;
+  DateTime? _toDate;
+
   final List<CartItem> _cart = [];
   double _discountAmount = 0;
   bool _isLoading = false;
+  bool _isHistoryLoading = false;
   bool _isSubmitting = false;
   String? _errorMessage;
 
@@ -52,9 +72,19 @@ class SalesViewModel extends ChangeNotifier {
 
   List<MedicineStockSummaryModel> get medicines => _medicines;
   List<SaleModel> get salesHistory => _salesHistory;
+  int get totalSales => _totalSales;
+  int get offset => _offset;
+  bool get hasPrevPage => _offset > 0;
+  bool get hasNextPage => _offset + pageSize < _totalSales;
+  String? get statusFilter => _statusFilter;
+  String? get paymentStatusFilter => _paymentStatusFilter;
+  DateTime? get fromDate => _fromDate;
+  DateTime? get toDate => _toDate;
+
   List<CartItem> get cart => List.unmodifiable(_cart);
   double get discountAmount => _discountAmount;
   bool get isLoading => _isLoading;
+  bool get isHistoryLoading => _isHistoryLoading;
   bool get isSubmitting => _isSubmitting;
   String? get errorMessage => _errorMessage;
 
@@ -67,13 +97,79 @@ class SalesViewModel extends ChangeNotifier {
     notifyListeners();
     try {
       _medicines = await _coreRepository.getStocks();
-      _salesHistory = await _salesRepository.listSales();
+      await _fetchHistory();
     } catch (e) {
       _errorMessage = 'Không thể tải dữ liệu bán hàng: $e';
     } finally {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  Future<void> loadHistory({bool resetPage = false}) async {
+    if (resetPage) _offset = 0;
+    _isHistoryLoading = true;
+    notifyListeners();
+    try {
+      await _fetchHistory();
+    } finally {
+      _isHistoryLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _fetchHistory() async {
+    final page = await _salesRepository.listSalesPage(
+      limit: pageSize,
+      offset: _offset,
+      status: _statusFilter,
+      paymentStatus: _paymentStatusFilter,
+      fromDate: _fromDate,
+      toDate: _toDate,
+    );
+    _salesHistory = page.items;
+    _totalSales = page.total;
+  }
+
+  void setFilters({
+    String? status,
+    String? paymentStatus,
+    DateTime? fromDate,
+    DateTime? toDate,
+    bool clearStatus = false,
+    bool clearPaymentStatus = false,
+    bool clearDates = false,
+  }) {
+    if (clearStatus) {
+      _statusFilter = null;
+    } else if (status != null) {
+      _statusFilter = status.isEmpty ? null : status;
+    }
+    if (clearPaymentStatus) {
+      _paymentStatusFilter = null;
+    } else if (paymentStatus != null) {
+      _paymentStatusFilter = paymentStatus.isEmpty ? null : paymentStatus;
+    }
+    if (clearDates) {
+      _fromDate = null;
+      _toDate = null;
+    } else {
+      if (fromDate != null) _fromDate = fromDate;
+      if (toDate != null) _toDate = toDate;
+    }
+    loadHistory(resetPage: true);
+  }
+
+  void nextPage() {
+    if (!hasNextPage) return;
+    _offset += pageSize;
+    loadHistory();
+  }
+
+  void prevPage() {
+    if (!hasPrevPage) return;
+    _offset = (_offset - pageSize).clamp(0, _totalSales);
+    loadHistory();
   }
 
   Future<List<BatchDetailModel>> getAvailableBatches(int medicineId) async {
@@ -110,6 +206,23 @@ class SalesViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  String? updateCartQuantity(int index, int newQty) {
+    if (index < 0 || index >= _cart.length) return null;
+    if (newQty <= 0) {
+      _cart.removeAt(index);
+      notifyListeners();
+      return null;
+    }
+    final item = _cart[index];
+    final maxAllowed = item.batch.quantity ~/ item.conversionFactor;
+    if (newQty > maxAllowed) {
+      return 'Số lượng vượt quá tồn lô (${item.batch.quantity} ${item.medicine.baseUnit})';
+    }
+    _cart[index] = item.copyWith(quantity: newQty);
+    notifyListeners();
+    return null;
+  }
+
   void removeFromCart(int index) {
     _cart.removeAt(index);
     notifyListeners();
@@ -136,12 +249,21 @@ class SalesViewModel extends ChangeNotifier {
         discountAmount: _discountAmount,
       );
       clearCart();
-      _salesHistory = await _salesRepository.listSales();
+      _offset = 0;
+      await _fetchHistory();
       return created;
     } finally {
       _isSubmitting = false;
       notifyListeners();
     }
+  }
+
+  Future<SaleModel> getSaleDetail(int saleId) {
+    return _salesRepository.getSale(saleId);
+  }
+
+  Future<List<PaymentModel>> getSalePayments(int saleId) {
+    return _salesRepository.getSalePayments(saleId);
   }
 
   Future<String?> paySale({
@@ -159,7 +281,7 @@ class SalesViewModel extends ChangeNotifier {
         transactionReference: transactionReference,
         cashReceived: cashReceived,
       );
-      _salesHistory = await _salesRepository.listSales();
+      await _fetchHistory();
       notifyListeners();
       return null;
     } catch (e) {
@@ -170,7 +292,7 @@ class SalesViewModel extends ChangeNotifier {
   Future<String?> cancelSale(int saleId) async {
     try {
       await _salesRepository.cancelSale(saleId);
-      _salesHistory = await _salesRepository.listSales();
+      await _fetchHistory();
       notifyListeners();
       return null;
     } catch (e) {
@@ -204,7 +326,7 @@ class SalesViewModel extends ChangeNotifier {
     );
     final payment = res['payment'] as Map<String, dynamic>?;
     if (payment?['paymentStatus'] == 'PAID') {
-      _salesHistory = await _salesRepository.listSales();
+      await _fetchHistory();
       notifyListeners();
     }
     return res;
@@ -220,7 +342,7 @@ class SalesViewModel extends ChangeNotifier {
       orderCode: orderCode,
       reason: reason,
     );
-    _salesHistory = await _salesRepository.listSales();
+    await _fetchHistory();
     notifyListeners();
   }
 }
