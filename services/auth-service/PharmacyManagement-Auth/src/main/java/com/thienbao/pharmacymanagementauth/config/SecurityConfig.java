@@ -62,6 +62,12 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.GET, "/api/auth/user").authenticated()
 						.requestMatchers(HttpMethod.GET, "/api/auth/state").authenticated()
 						.requestMatchers(HttpMethod.GET, "/api/auth/instance").permitAll()
+						.requestMatchers(HttpMethod.POST, "/api/auth/validate").authenticated()
+						.requestMatchers(HttpMethod.GET, "/api/auth/validate").authenticated()
+						.requestMatchers(HttpMethod.PUT, "/api/auth/profile").authenticated()
+						.requestMatchers(HttpMethod.POST, "/api/auth/change-password").authenticated()
+						.requestMatchers(HttpMethod.POST, "/api/auth/email/send-verification").authenticated()
+						.requestMatchers(HttpMethod.POST, "/api/auth/email/verify").authenticated()
 
 						/// UserController
 

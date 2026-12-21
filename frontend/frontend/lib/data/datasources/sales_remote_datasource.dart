@@ -11,6 +11,8 @@ class SalesRemoteDatasource {
     int offset = 0,
     String? status,
     String? paymentStatus,
+    DateTime? fromDate,
+    DateTime? toDate,
   }) async {
     final res = await _client.salesDio.get(
       ApiConstants.sales,
@@ -20,8 +22,15 @@ class SalesRemoteDatasource {
         if (status != null && status.isNotEmpty) 'status': status,
         if (paymentStatus != null && paymentStatus.isNotEmpty)
           'paymentStatus': paymentStatus,
+        if (fromDate != null) 'fromDate': fromDate.toIso8601String(),
+        if (toDate != null) 'toDate': toDate.toIso8601String(),
       },
     );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getSalePayments(int saleId) async {
+    final res = await _client.salesDio.get(ApiConstants.salePayments(saleId));
     return res.data as Map<String, dynamic>;
   }
 

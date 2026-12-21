@@ -6,14 +6,20 @@ class NotificationRepository {
 
   NotificationRepository(this._coreRepository);
 
-  Future<List<NotificationItemModel>> fetchAlerts() async {
-    final expiring = await _coreRepository.getExpiringAlerts(days: 90);
-    final lowStock = await _coreRepository.getLowStockAlerts(threshold: 50);
+  Future<List<NotificationItemModel>> fetchAlerts({
+    int expiringDays = 90,
+    int lowStockThreshold = 50,
+  }) async {
+    final expiring =
+        await _coreRepository.getExpiringAlerts(days: expiringDays);
+    final lowStock =
+        await _coreRepository.getLowStockAlerts(threshold: lowStockThreshold);
 
     final List<NotificationItemModel> items = [];
 
     for (final batch in expiring) {
-      final isExpired = batch.alertLevel == 'EXPIRED' || batch.daysUntilExpiry <= 0;
+      final isExpired =
+          batch.alertLevel == 'EXPIRED' || batch.daysUntilExpiry <= 0;
       items.add(
         NotificationItemModel(
           id: 'exp_${batch.batchId}',
@@ -23,8 +29,9 @@ class NotificationRepository {
           message:
               'Số lô ${batch.batchNumber} • Tồn: ${batch.quantity} ${batch.baseUnit} • '
               '${isExpired ? 'Đã quá hạn ${batch.daysUntilExpiry.abs()} ngày' : 'Còn ${batch.daysUntilExpiry} ngày'}',
-          severity:
-              isExpired ? NotificationSeverity.danger : NotificationSeverity.warning,
+          severity: isExpired
+              ? NotificationSeverity.danger
+              : NotificationSeverity.warning,
           timestamp: batch.expiryDate,
         ),
       );

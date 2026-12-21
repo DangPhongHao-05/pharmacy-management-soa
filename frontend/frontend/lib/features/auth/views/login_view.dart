@@ -2,11 +2,31 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../app/routes/app_router.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../app/theme/lg_tokens.dart';
 import '../../../core/utils/validators.dart';
 import '../../../core/widgets/custom_button.dart';
 import '../../../core/widgets/custom_text_field.dart';
 import '../../../shared/extensions/context_extensions.dart';
+import '../../../shared/widgets/lg/lg_widgets.dart';
 import '../viewmodels/auth_viewmodel.dart';
+
+const _capabilities = [
+  (
+    Icons.inventory_2_outlined,
+    'Kho thuốc & Lô hạn dùng tập trung',
+    'Quản lý danh mục thuốc, quy đổi đơn vị, lô hàng FEFO và cảnh báo tồn kho tự động.',
+  ),
+  (
+    Icons.point_of_sale_outlined,
+    'Bán hàng POS & Thanh toán đa kênh',
+    'Tạo đơn theo lô, hỗ trợ tiền mặt, chuyển khoản, thẻ, ví điện tử và QR VietQR payOS.',
+  ),
+  (
+    Icons.analytics_outlined,
+    'Báo cáo & Phân quyền minh bạch',
+    'Theo dõi doanh thu, chi phí nhập kho và kiểm soát tài khoản Quản lý / Nhân viên.',
+  ),
+];
 
 class LoginView extends StatefulWidget {
   const LoginView({super.key});
@@ -46,93 +66,225 @@ class _LoginViewState extends State<LoginView> {
 
   @override
   Widget build(BuildContext context) {
+    final lg = LgColors.of(context);
     final authVm = context.watch<AuthViewModel>();
     final themeCtrl = context.watch<ThemeController>();
+    final isDesktop = MediaQuery.sizeOf(context).width >= LgSpacing.desktopBreakpoint;
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        actions: [
-          IconButton(
-            tooltip: themeCtrl.isDark ? 'Chế độ sáng' : 'Chế độ tối',
-            icon: Icon(
-              themeCtrl.isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+    final formCard = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 420),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!isDesktop) ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.local_pharmacy_outlined, size: 22, color: lg.accentStrong),
+                const SizedBox(width: 8),
+                Text('PharmaSOA', style: LgText.title2(lg)),
+              ],
             ),
-            onPressed: themeCtrl.toggleTheme,
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(28),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+            const SizedBox(height: 20),
+          ],
+          LgCard(
+            padding: const EdgeInsets.all(28),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Đăng nhập', style: LgText.title1(lg)),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Truy cập không gian quản lý & bán thuốc.',
+                    style: LgText.callout(lg),
+                  ),
+                  const SizedBox(height: 24),
+                  CustomTextField(
+                    controller: _usernameCtrl,
+                    label: 'Tên đăng nhập',
+                    hint: 'Nhập username',
+                    prefixIcon: Icons.person_outline_rounded,
+                    validator: Validators.username,
+                  ),
+                  const SizedBox(height: 14),
+                  CustomTextField(
+                    controller: _passwordCtrl,
+                    label: 'Mật khẩu',
+                    hint: 'Nhập mật khẩu',
+                    prefixIcon: Icons.lock_outline_rounded,
+                    obscureText: _obscurePassword,
+                    validator: Validators.password,
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 18,
+                        color: lg.ink3,
+                      ),
+                      onPressed: () => setState(
+                        () => _obscurePassword = !_obscurePassword,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  CustomButton(
+                    label: 'Đăng nhập',
+                    isLoading: authVm.isLoading,
+                    icon: Icons.login_rounded,
+                    onPressed: _submit,
+                  ),
+                  const SizedBox(height: 16),
+                  Divider(color: lg.hairline),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 4,
                     children: [
-                      Text(
-                        'Nhà Thuốc SOA',
-                        style: context.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Đăng nhập hệ thống quản lý & bán thuốc',
-                        style: context.textTheme.bodyMedium?.copyWith(
-                          color: context.colors.onSurface.withValues(alpha: 0.65),
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 28),
-                      CustomTextField(
-                        controller: _usernameCtrl,
-                        label: 'Tên đăng nhập',
-                        hint: 'Nhập username',
-                        prefixIcon: Icons.person_outline,
-                        validator: Validators.username,
-                      ),
-                      const SizedBox(height: 16),
-                      CustomTextField(
-                        controller: _passwordCtrl,
-                        label: 'Mật khẩu',
-                        hint: 'Nhập mật khẩu',
-                        prefixIcon: Icons.lock_outline,
-                        obscureText: _obscurePassword,
-                        validator: Validators.password,
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _obscurePassword
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                          ),
-                          onPressed: () => setState(
-                            () => _obscurePassword = !_obscurePassword,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      CustomButton(
-                        label: 'Đăng nhập',
-                        isLoading: authVm.isLoading,
-                        icon: Icons.login_rounded,
-                        onPressed: _submit,
+                      Text('Chưa có tài khoản?', style: LgText.callout(lg)),
+                      LgButton(
+                        label: 'Đăng ký tài khoản',
+                        variant: LgButtonVariant.ghost,
+                        size: LgButtonSize.xs,
+                        onPressed: () =>
+                            Navigator.pushNamed(context, AppRouter.register),
                       ),
                     ],
                   ),
-                ),
+                ],
               ),
             ),
           ),
-        ),
+        ],
+      ),
+    );
+
+    return Scaffold(
+      backgroundColor: lg.canvasSubtle,
+      body: Row(
+        children: [
+          if (isDesktop)
+            Expanded(
+              flex: 10,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: lg.canvas,
+                  border: Border(right: BorderSide(color: lg.hairline, width: 1)),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.local_pharmacy_outlined,
+                          size: 22,
+                          color: lg.accentStrong,
+                        ),
+                        const SizedBox(width: 8),
+                        Text('PharmaSOA', style: LgText.title2(lg)),
+                      ],
+                    ),
+                    const Spacer(),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text.rich(
+                            TextSpan(
+                              style: LgText.largeTitle(lg),
+                              children: [
+                                const TextSpan(text: 'Chuẩn hóa vận hành nhà thuốc. '),
+                                TextSpan(
+                                  text: 'Quản lý kho, bán hàng và báo cáo tập trung.',
+                                  style: TextStyle(color: lg.ink2),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Không gian làm việc thống nhất trên kiến trúc microservices cho quản lý nhà thuốc và dược sĩ.',
+                            style: LgText.body(lg, color: lg.ink2),
+                          ),
+                          const SizedBox(height: 32),
+                          for (final item in _capabilities) ...[
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: lg.surface2,
+                                    borderRadius: LgRadius.controlAll,
+                                    border: Border.all(color: lg.hairline),
+                                  ),
+                                  child: Icon(item.$1, size: 17, color: lg.ink2),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(item.$2, style: LgText.headline(lg)),
+                                      const SizedBox(height: 2),
+                                      Text(item.$3, style: LgText.callout(lg)),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 18),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      'PharmaSOA • Hệ thống quản lý nhà thuốc GPP',
+                      style: LgText.subhead(lg, color: lg.ink3),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          Expanded(
+            flex: 12,
+            child: Stack(
+              children: [
+                Positioned(
+                  top: 16,
+                  right: 16,
+                  child: IconButton(
+                    tooltip: themeCtrl.isDark ? 'Chế độ sáng' : 'Chế độ tối',
+                    icon: Icon(
+                      themeCtrl.isDark
+                          ? Icons.light_mode_outlined
+                          : Icons.dark_mode_outlined,
+                      size: 18,
+                      color: lg.ink2,
+                    ),
+                    onPressed: themeCtrl.toggleTheme,
+                  ),
+                ),
+                Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: formCard,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -70,11 +70,17 @@ class CoreRepository {
 
   Future<List<StockMovementModel>> getStockMovements({
     int? medicineId,
+    int? batchId,
     String? movementType,
+    DateTime? fromDate,
+    DateTime? toDate,
   }) async {
     final list = await _remote.getStockMovements(
       medicineId: medicineId,
+      batchId: batchId,
       movementType: movementType,
+      fromDate: fromDate,
+      toDate: toDate,
     );
     return list
         .map((e) => StockMovementModel.fromJson(e as Map<String, dynamic>))
@@ -90,6 +96,15 @@ class CoreRepository {
 
   Future<MedicineCategoryModel> createCategory(String name, String slug) async {
     final res = await _remote.createCategory({'name': name, 'slug': slug});
+    return MedicineCategoryModel.fromJson(res);
+  }
+
+  Future<MedicineCategoryModel> updateCategory(
+    int id,
+    String name,
+    String slug,
+  ) async {
+    final res = await _remote.updateCategory(id, {'name': name, 'slug': slug});
     return MedicineCategoryModel.fromJson(res);
   }
 
@@ -127,11 +142,28 @@ class CoreRepository {
         .toList();
   }
 
+  Future<ImportReceiptModel> getImportReceiptById(int id) async {
+    final res = await _remote.getImportReceiptById(id);
+    return ImportReceiptModel.fromJson(res);
+  }
+
   Future<ImportReceiptModel> createImportReceipt({
     required int supplierId,
     required List<ImportDetailModel> details,
   }) async {
     final res = await _remote.createImportReceipt({
+      'supplierId': supplierId,
+      'details': details.map((d) => d.toCreateJson()).toList(),
+    });
+    return ImportReceiptModel.fromJson(res);
+  }
+
+  Future<ImportReceiptModel> updateImportReceipt({
+    required int id,
+    required int supplierId,
+    required List<ImportDetailModel> details,
+  }) async {
+    final res = await _remote.updateImportReceipt(id, {
       'supplierId': supplierId,
       'details': details.map((d) => d.toCreateJson()).toList(),
     });

@@ -1,14 +1,16 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/lg_tokens.dart';
 import '../../../core/utils/validators.dart';
 import '../../../core/widgets/custom_text_field.dart';
 import '../../../core/widgets/loading_widget.dart';
+import '../../../models/inventory_alert_model.dart';
 import '../../../models/medicine_model.dart';
 import '../../../shared/extensions/context_extensions.dart';
 import '../../../shared/extensions/format_extensions.dart';
 import '../../../shared/widgets/empty_state_widget.dart';
-import '../../../shared/widgets/status_badge.dart';
+import '../../../shared/widgets/lg/lg_widgets.dart';
 import '../viewmodels/medicines_viewmodel.dart';
 
 class MedicinesView extends StatefulWidget {
@@ -18,15 +20,14 @@ class MedicinesView extends StatefulWidget {
   State<MedicinesView> createState() => _MedicinesViewState();
 }
 
-class _MedicinesViewState extends State<MedicinesView>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
+class _MedicinesViewState extends State<MedicinesView> {
+  int _tab = 0; // 0 = Thuốc & Tồn kho, 1 = Danh mục, 2 = Thẻ kho
   final _searchCtrl = TextEditingController();
+  Timer? _debounce;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
     Future.microtask(() {
       if (mounted) context.read<MedicinesViewModel>().loadInitial();
     });
@@ -34,1177 +35,1191 @@ class _MedicinesViewState extends State<MedicinesView>
 
   @override
   void dispose() {
-    _tabController.dispose();
+    _debounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  void _showBatchesSheet(
-    BuildContext context,
-    MedicineStockSummaryModel medicine,
-  ) {
-    final vm = context.read<MedicinesViewModel>();
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.72,
-        maxChildSize: 0.92,
-        minChildSize: 0.4,
-        expand: false,
-        builder: (_, scrollCtrl) => FutureBuilder<List<BatchDetailModel>>(
-          future: vm.loadBatches(medicine.medicineId),
-          builder: (ctx, snapshot) {
-            return Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              medicine.medicineName,
-                              style: context.textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              'Đơn vị cơ sở: ${medicine.baseUnit} • Khả dụng: ${medicine.availableQuantity}',
-                              style: context.textTheme.bodyMedium?.copyWith(
-                                color: context.colors.onSurface
-                                    .withValues(alpha: 0.65),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 24),
-                  if (snapshot.connectionState == ConnectionState.waiting)
-                    const Expanded(child: LoadingWidget())
-                  else if (snapshot.hasError)
-                    Expanded(
-                      child: EmptyStateWidget(
-                        icon: Icons.error_outline_rounded,
-                        title: 'Không tải được danh sách lô',
-                        subtitle: snapshot.error.toString(),
-                      ),
-                    )
-                  else if (!snapshot.hasData || snapshot.data!.isEmpty)
-                    const Expanded(
-                      child: EmptyStateWidget(
-                        icon: Icons.inventory_2_outlined,
-                        title: 'Chưa có lô thuốc nào',
-                      ),
-                    )
-                  else
-                    Expanded(
-                      child: ListView.separated(
-                        controller: scrollCtrl,
-                        itemCount: snapshot.data!.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
-                        itemBuilder: (_, idx) {
-                          final batch = snapshot.data![idx];
-                          final isExpiring =
-                              !batch.isExpired && batch.daysUntilExpiry <= 30;
-                          final color = batch.isExpired
-                              ? AppColors.error
-                              : isExpiring
-                                  ? AppColors.warning
-                                  : AppColors.success;
-
-                          return Card(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Wrap(
-                                          spacing: 8,
-                                          runSpacing: 4,
-                                          crossAxisAlignment:
-                                              WrapCrossAlignment.center,
-                                          children: [
-                                            Text(
-                                              'Lô: ${batch.batchNumber}',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                            StatusBadge(
-                                              label: batch.isExpired
-                                                  ? 'Hết hạn'
-                                                  : isExpiring
-                                                      ? 'Còn ${batch.daysUntilExpiry} ngày'
-                                                      : 'Còn hạn',
-                                              color: color,
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          'HSD: ${batch.expiryDate.toDdMmYyyy()} • Tồn: ${batch.quantity} ${medicine.baseUnit}',
-                                          style: context.textTheme.bodySmall,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  PopupMenuButton<String>(
-                                    onSelected: (action) {
-                                      Navigator.pop(ctx);
-                                      _showAdjustDialog(
-                                        context,
-                                        medicine,
-                                        batch,
-                                        action,
-                                      );
-                                    },
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
-                                        value: 'ADJUST',
-                                        child: Text('Điều chỉnh kiểm kê (ADJUST)'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'RECALL',
-                                        child: Text('Thu hồi / Hủy lô (RECALL)'),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
-    );
+  void _onSearchChanged(String val) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      context.read<MedicinesViewModel>().search(keyword: val);
+    });
   }
 
-  void _showUnitConversionsSheet(
-    BuildContext context,
-    MedicineStockSummaryModel medicine,
-  ) {
-    final vm = context.read<MedicinesViewModel>();
-    final convertQtyCtrl = TextEditingController(text: '1');
-    String? selectedConvertUnit;
-    UnitConversionResultModel? convertResult;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => DraggableScrollableSheet(
-          initialChildSize: 0.78,
-          maxChildSize: 0.94,
-          minChildSize: 0.45,
-          expand: false,
-          builder: (_, scrollCtrl) => FutureBuilder<List<MedicineUnitModel>>(
-            future: vm.loadUnitConversions(medicine.medicineId),
-            builder: (ctx, snapshot) {
-              final units = snapshot.data ?? [];
-              if (selectedConvertUnit == null && units.isNotEmpty) {
-                selectedConvertUnit = units.first.unitName;
-              }
-
-              return Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Quy đổi đơn vị: ${medicine.medicineName}',
-                                style: context.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                'Đơn vị cơ sở: ${medicine.baseUnit}',
-                                style: context.textTheme.bodySmall?.copyWith(
-                                  color: context.colors.onSurface
-                                      .withValues(alpha: 0.65),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        FilledButton.tonalIcon(
-                          onPressed: () async {
-                            await _showUnitFormDialog(context, medicine);
-                            setLocal(() {});
-                          },
-                          icon: const Icon(Icons.add_rounded, size: 18),
-                          label: const Text('Thêm'),
-                        ),
-                        const SizedBox(width: 4),
-                        IconButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          icon: const Icon(Icons.close_rounded),
-                        ),
-                      ],
-                    ),
-                    const Divider(height: 20),
-                    if (snapshot.connectionState == ConnectionState.waiting)
-                      const Expanded(child: LoadingWidget())
-                    else if (snapshot.hasError)
-                      Expanded(
-                        child: EmptyStateWidget(
-                          icon: Icons.error_outline_rounded,
-                          title: 'Không tải được đơn vị quy đổi',
-                          subtitle: snapshot.error.toString(),
-                        ),
-                      )
-                    else
-                      Expanded(
-                        child: ListView(
-                          controller: scrollCtrl,
-                          children: [
-                            if (units.isEmpty)
-                              const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 20),
-                                child: EmptyStateWidget(
-                                  icon: Icons.straighten_rounded,
-                                  title: 'Chưa có đơn vị quy đổi nào',
-                                  subtitle:
-                                      'Bấm "Thêm" để tạo đơn vị như Vỉ, Hộp, Thùng...',
-                                ),
-                              )
-                            else ...[
-                              ...units.map(
-                                (u) => Card(
-                                  margin: const EdgeInsets.only(bottom: 8),
-                                  child: ListTile(
-                                    leading: CircleAvatar(
-                                      backgroundColor: AppColors.secondary
-                                          .withValues(alpha: 0.14),
-                                      child: const Icon(
-                                        Icons.swap_horiz_rounded,
-                                        color: AppColors.secondary,
-                                      ),
-                                    ),
-                                    title: Text(
-                                      u.unitName,
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w600),
-                                    ),
-                                    subtitle: Text(
-                                      '1 ${u.unitName} = ${u.conversionToBase} ${medicine.baseUnit}',
-                                    ),
-                                    trailing: PopupMenuButton<String>(
-                                      onSelected: (action) async {
-                                        if (action == 'edit') {
-                                          await _showUnitFormDialog(
-                                            context,
-                                            medicine,
-                                            existing: u,
-                                          );
-                                          setLocal(() {});
-                                        } else if (action == 'delete') {
-                                          final err =
-                                              await vm.deleteUnitConversion(u.id);
-                                          if (context.mounted) {
-                                            context.showSnack(
-                                              err ?? 'Đã xóa đơn vị quy đổi',
-                                              isError: err != null,
-                                            );
-                                          }
-                                          setLocal(() {});
-                                        }
-                                      },
-                                      itemBuilder: (_) => const [
-                                        PopupMenuItem(
-                                            value: 'edit', child: Text('Sửa')),
-                                        PopupMenuItem(
-                                            value: 'delete',
-                                            child: Text('Xóa')),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const Divider(height: 24),
-                              Text(
-                                'Tính quy đổi nhanh',
-                                style: context.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    flex: 2,
-                                    child: DropdownButtonFormField<String>(
-                                      initialValue: selectedConvertUnit,
-                                      isExpanded: true,
-                                      decoration: const InputDecoration(
-                                          labelText: 'Đơn vị'),
-                                      items: units
-                                          .map((u) => DropdownMenuItem(
-                                                value: u.unitName,
-                                                child: Text(
-                                                  u.unitName,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                              ))
-                                          .toList(),
-                                      onChanged: (v) => setLocal(
-                                          () => selectedConvertUnit = v),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: CustomTextField(
-                                      controller: convertQtyCtrl,
-                                      label: 'Số lượng',
-                                      keyboardType: TextInputType.number,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  ElevatedButton(
-                                    onPressed: () async {
-                                      final qty = double.tryParse(
-                                              convertQtyCtrl.text.trim()) ??
-                                          0;
-                                      if (qty <= 0 ||
-                                          selectedConvertUnit == null) {
-                                        return;
-                                      }
-                                      try {
-                                        final res = await vm.convertUnit(
-                                          medicineId: medicine.medicineId,
-                                          unitName: selectedConvertUnit!,
-                                          quantity: qty,
-                                        );
-                                        setLocal(() => convertResult = res);
-                                      } catch (e) {
-                                        if (context.mounted) {
-                                          context.showSnack('Lỗi quy đổi: $e',
-                                              isError: true);
-                                        }
-                                      }
-                                    },
-                                    child: const Text('Quy đổi'),
-                                  ),
-                                ],
-                              ),
-                              if (convertResult != null) ...[
-                                const SizedBox(height: 12),
-                                Container(
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.primary
-                                        .withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    '${convertResult!.quantity} ${convertResult!.unitName} '
-                                    '= ${convertResult!.baseQuantity} ${convertResult!.baseUnit} '
-                                    '(Hệ số x${convertResult!.factor})',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.primary,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showUnitFormDialog(
-    BuildContext context,
-    MedicineStockSummaryModel medicine, {
-    MedicineUnitModel? existing,
-  }) {
-    final nameCtrl = TextEditingController(text: existing?.unitName ?? '');
-    final factorCtrl = TextEditingController(
-      text: existing != null ? '${existing.conversionToBase}' : '10',
-    );
-    final formKey = GlobalKey<FormState>();
-
-    return showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null
-            ? 'Thêm đơn vị quy đổi'
-            : 'Cập nhật đơn vị quy đổi'),
-        content: Form(
-          key: formKey,
-          child: SizedBox(
-            width: 360,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CustomTextField(
-                    controller: nameCtrl,
-                    label: 'Tên đơn vị (vd: Vỉ, Hộp)',
-                    validator: (v) =>
-                        Validators.requiredField(v, label: 'Tên đơn vị'),
-                  ),
-                  const SizedBox(height: 12),
-                  CustomTextField(
-                    controller: factorCtrl,
-                    label: 'Hệ số quy đổi về ${medicine.baseUnit}',
-                    keyboardType: TextInputType.number,
-                    validator: (v) => Validators.positiveInt(v, label: 'Hệ số'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Hủy'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
-              final err =
-                  await context.read<MedicinesViewModel>().saveUnitConversion(
-                        id: existing?.id,
-                        medicineId: medicine.medicineId,
-                        unitName: nameCtrl.text.trim(),
-                        factor: int.parse(factorCtrl.text.trim()),
-                      );
-              if (ctx.mounted) Navigator.pop(ctx);
-              if (context.mounted) {
-                context.showSnack(
-                  err ?? 'Đã lưu đơn vị quy đổi',
-                  isError: err != null,
-                );
-              }
-            },
-            child: const Text('Lưu'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showAdjustDialog(
-    BuildContext context,
-    MedicineStockSummaryModel medicine,
-    BatchDetailModel batch,
-    String movementType,
-  ) {
-    final qtyCtrl = TextEditingController();
-    final reasonCtrl = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          movementType == 'RECALL'
-              ? 'Thu hồi lô ${batch.batchNumber}'
-              : 'Điều chỉnh lô ${batch.batchNumber}',
-        ),
-        content: Form(
-          key: formKey,
-          child: SizedBox(
-            width: 380,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '${medicine.medicineName} (Tồn hiện tại: ${batch.quantity} ${medicine.baseUnit})',
-                  ),
-                  const SizedBox(height: 12),
-                  CustomTextField(
-                    controller: qtyCtrl,
-                    label: movementType == 'RECALL'
-                        ? 'Số lượng thu hồi (sẽ trừ âm)'
-                        : 'Số lượng thay đổi (+ hoặc -)',
-                    keyboardType:
-                        const TextInputType.numberWithOptions(signed: true),
-                    validator: (v) {
-                      final parsed = int.tryParse(v?.trim() ?? '');
-                      if (parsed == null || parsed == 0) {
-                        return 'Nhập số nguyên khác 0';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  CustomTextField(
-                    controller: reasonCtrl,
-                    label: 'Lý do',
-                    hint: 'VD: Kiểm kê định kỳ / Hết hạn sử dụng',
-                    validator: (v) =>
-                        Validators.requiredField(v, label: 'Lý do'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Hủy'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
-              var qty = int.parse(qtyCtrl.text.trim());
-              if (movementType == 'RECALL' && qty > 0) qty = -qty;
-
-              final err = await context.read<MedicinesViewModel>().adjustOrRecall(
-                    batchId: batch.batchId,
-                    movementType: movementType,
-                    quantityChange: qty,
-                    reason: reasonCtrl.text.trim(),
-                  );
-              if (ctx.mounted) Navigator.pop(ctx);
-              if (context.mounted) {
-                context.showSnack(
-                  err ??
-                      'Đã ghi nhận ${movementType == 'RECALL' ? 'thu hồi' : 'điều chỉnh'} kho',
-                  isError: err != null,
-                );
-              }
-            },
-            child: const Text('Xác nhận'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showMedicineFormDialog(
+  Future<void> _showMedicineFormModal(
     BuildContext context, {
     MedicineStockSummaryModel? existing,
-  }) {
+  }) async {
     final vm = context.read<MedicinesViewModel>();
     if (vm.categories.isEmpty) {
-      context.showSnack(
-        'Vui lòng tạo ít nhất 1 danh mục thuốc trước khi thêm thuốc.',
-        isError: true,
-      );
+      context.showSnack('Cần tạo ít nhất 1 danh mục thuốc trước.', isError: true);
       return;
     }
 
-    final formKey = GlobalKey<FormState>();
+    int categoryId = existing?.categoryId ?? vm.categories.first.id;
     final nameCtrl = TextEditingController(text: existing?.medicineName ?? '');
-    final baseUnitCtrl = TextEditingController(text: existing?.baseUnit ?? '');
+    final baseUnitCtrl = TextEditingController(text: existing?.baseUnit ?? 'Viên');
     final priceCtrl = TextEditingController(
-      text: existing != null ? existing.salePrice.round().toString() : '',
+      text: existing != null ? existing.salePrice.toInt().toString() : '5000',
     );
-    int selectedCategoryId = existing?.categoryId != null &&
-            vm.categories.any((c) => c.id == existing!.categoryId)
-        ? existing!.categoryId!
-        : vm.categories.first.id;
+    final formKey = GlobalKey<FormState>();
 
-    showDialog(
+    await showLgModal(
       context: context,
+      title: existing == null ? 'Thêm thuốc mới' : 'Cập nhật thông tin thuốc',
+      icon: Icons.medication_outlined,
+      maxWidth: 460,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text(existing == null ? 'Thêm thuốc mới' : 'Chỉnh sửa thuốc'),
-          content: Form(
-            key: formKey,
-            child: SizedBox(
-              width: 420,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CustomTextField(
-                      controller: nameCtrl,
-                      label: 'Tên thuốc',
-                      prefixIcon: Icons.medication_outlined,
-                      validator: (v) =>
-                          Validators.requiredField(v, label: 'tên thuốc'),
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<int>(
-                      initialValue: selectedCategoryId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Danh mục thuốc',
-                      ),
-                      items: vm.categories
-                          .map(
-                            (c) => DropdownMenuItem<int>(
-                              value: c.id,
-                              child: Text(
-                                c.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setLocal(() => selectedCategoryId = v);
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    CustomTextField(
-                      controller: baseUnitCtrl,
-                      label: 'Đơn vị cơ sở (VD: Viên, Gói, Tuýp)',
-                      prefixIcon: Icons.scale_outlined,
-                      validator: (v) =>
-                          Validators.requiredField(v, label: 'đơn vị cơ sở'),
-                    ),
-                    const SizedBox(height: 12),
-                    CustomTextField(
-                      controller: priceCtrl,
-                      label: 'Giá bán / đơn vị cơ sở (VND)',
-                      prefixIcon: Icons.payments_outlined,
-                      keyboardType: TextInputType.number,
-                      validator: (v) {
-                        final parsed = int.tryParse((v ?? '').trim());
-                        if (parsed == null || parsed < 0) {
-                          return 'Nhập giá bán hợp lệ (>= 0)';
-                        }
-                        return null;
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Hủy'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                if (!formKey.currentState!.validate()) return;
-                final err = await vm.saveMedicine(
-                  id: existing?.medicineId,
-                  categoryId: selectedCategoryId,
-                  name: nameCtrl.text.trim(),
-                  baseUnit: baseUnitCtrl.text.trim(),
-                  salePrice: int.parse(priceCtrl.text.trim()),
-                );
-                if (ctx.mounted) Navigator.pop(ctx);
-                if (context.mounted) {
-                  context.showSnack(
-                    err ??
-                        (existing == null
-                            ? 'Đã thêm thuốc mới'
-                            : 'Đã cập nhật thông tin thuốc'),
-                    isError: err != null,
-                  );
-                }
-              },
-              child: const Text('Lưu'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showAddCategoryDialog(BuildContext context) {
-    final nameCtrl = TextEditingController();
-    final slugCtrl = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Thêm danh mục thuốc'),
-        content: SingleChildScrollView(
+        builder: (ctx, setLocal) => Form(
+          key: formKey,
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              CustomTextField(controller: nameCtrl, label: 'Tên danh mục'),
+              DropdownButtonFormField<int>(
+                initialValue: vm.categories.any((c) => c.id == categoryId)
+                    ? categoryId
+                    : vm.categories.first.id,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Danh mục thuốc'),
+                items: vm.categories
+                    .map(
+                      (c) => DropdownMenuItem(
+                        value: c.id,
+                        child: Text(c.name, overflow: TextOverflow.ellipsis),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setLocal(() => categoryId = v);
+                },
+              ),
               const SizedBox(height: 12),
               CustomTextField(
-                controller: slugCtrl,
-                label: 'Slug (vd: khang-sinh)',
+                controller: nameCtrl,
+                label: 'Tên thuốc *',
+                hint: 'vd: Paracetamol 500mg',
+                validator: Validators.requiredField,
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: CustomTextField(
+                      controller: baseUnitCtrl,
+                      label: 'Đơn vị gốc *',
+                      hint: 'Viên / Chai / Gói',
+                      validator: Validators.requiredField,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: CustomTextField(
+                      controller: priceCtrl,
+                      label: 'Giá bán (đ) *',
+                      keyboardType: TextInputType.number,
+                      validator: Validators.positiveInt,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Hủy'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              if (nameCtrl.text.trim().isEmpty || slugCtrl.text.trim().isEmpty) {
-                return;
-              }
-              final err = await context
-                  .read<MedicinesViewModel>()
-                  .addCategory(nameCtrl.text.trim(), slugCtrl.text.trim());
-              if (ctx.mounted) Navigator.pop(ctx);
-              if (context.mounted) {
-                context.showSnack(
-                  err ?? 'Đã thêm danh mục',
-                  isError: err != null,
-                );
-              }
-            },
-            child: const Text('Lưu'),
-          ),
-        ],
       ),
+      footerBuilder: (ctx) => [
+        LgButton(
+          label: 'Hủy',
+          variant: LgButtonVariant.secondary,
+          onPressed: () => Navigator.pop(ctx),
+        ),
+        LgButton(
+          label: existing == null ? 'Thêm thuốc' : 'Lưu thay đổi',
+          variant: LgButtonVariant.accent,
+          onPressed: () async {
+            if (!formKey.currentState!.validate()) return;
+            final err = await vm.saveMedicine(
+              id: existing?.medicineId,
+              categoryId: categoryId,
+              name: nameCtrl.text.trim(),
+              baseUnit: baseUnitCtrl.text.trim(),
+              salePrice: int.parse(priceCtrl.text.trim()),
+            );
+            if (ctx.mounted) Navigator.pop(ctx);
+            if (context.mounted) {
+              context.showSnack(
+                err ??
+                    (existing == null
+                        ? 'Đã thêm thuốc mới'
+                        : 'Đã cập nhật thuốc'),
+                isError: err != null,
+              );
+            }
+          },
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showCategoryModal(
+    BuildContext context, {
+    MedicineCategoryModel? existing,
+  }) async {
+    final vm = context.read<MedicinesViewModel>();
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final slugCtrl = TextEditingController(text: existing?.slug ?? '');
+    final formKey = GlobalKey<FormState>();
+
+    await showLgModal(
+      context: context,
+      title: existing == null ? 'Thêm danh mục thuốc' : 'Sửa danh mục thuốc',
+      icon: Icons.category_outlined,
+      maxWidth: 420,
+      builder: (ctx) => Form(
+        key: formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CustomTextField(
+              controller: nameCtrl,
+              label: 'Tên danh mục *',
+              hint: 'vd: Kháng sinh',
+              validator: Validators.requiredField,
+              onChanged: (v) {
+                if (existing == null) {
+                  slugCtrl.text = v
+                      .trim()
+                      .toLowerCase()
+                      .replaceAll(RegExp(r'[^a-z0-9]+'), '-');
+                }
+              },
+            ),
+            const SizedBox(height: 12),
+            CustomTextField(
+              controller: slugCtrl,
+              label: 'Slug *',
+              hint: 'vd: khang-sinh',
+              validator: Validators.requiredField,
+            ),
+          ],
+        ),
+      ),
+      footerBuilder: (ctx) => [
+        LgButton(
+          label: 'Hủy',
+          variant: LgButtonVariant.secondary,
+          onPressed: () => Navigator.pop(ctx),
+        ),
+        LgButton(
+          label: existing == null ? 'Tạo danh mục' : 'Lưu thay đổi',
+          variant: LgButtonVariant.accent,
+          onPressed: () async {
+            if (!formKey.currentState!.validate()) return;
+            final err = existing == null
+                ? await vm.addCategory(
+                    nameCtrl.text.trim(),
+                    slugCtrl.text.trim(),
+                  )
+                : await vm.updateCategory(
+                    existing.id,
+                    nameCtrl.text.trim(),
+                    slugCtrl.text.trim(),
+                  );
+            if (ctx.mounted) Navigator.pop(ctx);
+            if (context.mounted) {
+              context.showSnack(
+                err ??
+                    (existing == null
+                        ? 'Đã tạo danh mục'
+                        : 'Đã cập nhật danh mục'),
+                isError: err != null,
+              );
+            }
+          },
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showBatchesModal(
+    BuildContext context,
+    MedicineStockSummaryModel medicine,
+  ) async {
+    final vm = context.read<MedicinesViewModel>();
+    final lg = LgColors.of(context);
+    bool onlyInStock = false;
+
+    await showLgModal(
+      context: context,
+      title: 'Lô hàng tồn kho',
+      subtitle:
+          '${medicine.medicineName} • ĐVT: ${medicine.baseUnit} • Khả dụng: ${medicine.availableQuantity}',
+      icon: Icons.layers_outlined,
+      maxWidth: 640,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                FilterChip(
+                  label: const Text('Chỉ hiện lô còn tồn'),
+                  selected: onlyInStock,
+                  onSelected: (v) => setLocal(() => onlyInStock = v),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            FutureBuilder<List<BatchDetailModel>>(
+              future: vm.loadBatches(
+                medicine.medicineId,
+                onlyInStock: onlyInStock,
+              ),
+              builder: (ctx, snap) {
+                if (snap.connectionState == ConnectionState.waiting) {
+                  return const SizedBox(height: 140, child: LoadingWidget());
+                }
+                if (snap.hasError) {
+                  return Text('Lỗi tải danh sách lô: ${snap.error}');
+                }
+                final list = snap.data ?? const [];
+                if (list.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: EmptyStateWidget(
+                      icon: Icons.inventory_2_outlined,
+                      title: 'Chưa có lô thuốc nào',
+                    ),
+                  );
+                }
+                return Column(
+                  children: [
+                    for (int i = 0; i < list.length; i++) ...[
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: 8,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        list[i].batchNumber,
+                                        style: LgText.headline(lg),
+                                      ),
+                                      LgBadge(
+                                        label: list[i].isExpired
+                                            ? 'Hết hạn'
+                                            : list[i].daysUntilExpiry <= 90
+                                                ? 'Còn ${list[i].daysUntilExpiry} ngày'
+                                                : 'Còn hạn',
+                                        tone: list[i].isExpired
+                                            ? LgTone.danger
+                                            : list[i].daysUntilExpiry <= 90
+                                                ? LgTone.warning
+                                                : LgTone.success,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'HSD: ${list[i].expiryDate.toDdMmYyyy()} • Tồn: ${list[i].quantity} ${medicine.baseUnit}',
+                                    style: LgText.subhead(lg),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            LgButton(
+                              label: 'Điều chỉnh',
+                              size: LgButtonSize.xs,
+                              variant: LgButtonVariant.secondary,
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _showAdjustModal(context, medicine, list[i]);
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (i < list.length - 1)
+                        Divider(height: 1, color: lg.hairline),
+                    ],
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+      footerBuilder: (ctx) => [
+        LgButton(
+          label: 'Đóng',
+          variant: LgButtonVariant.primary,
+          onPressed: () => Navigator.pop(ctx),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showAdjustModal(
+    BuildContext context,
+    MedicineStockSummaryModel medicine,
+    BatchDetailModel batch,
+  ) async {
+    final vm = context.read<MedicinesViewModel>();
+    String movementType = 'ADJUST';
+    final qtyCtrl = TextEditingController(text: '0');
+    final reasonCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+
+    await showLgModal(
+      context: context,
+      title: 'Điều chỉnh / Thu hồi lô ${batch.batchNumber}',
+      subtitle: '${medicine.medicineName} • Tồn hiện tại: ${batch.quantity}',
+      icon: Icons.tune_rounded,
+      maxWidth: 440,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LgSegmentedControl<String>(
+                expand: true,
+                items: const [
+                  ('ADJUST', 'Kiểm kê (ADJUST)'),
+                  ('RECALL', 'Thu hồi (RECALL)'),
+                ],
+                value: movementType,
+                onChanged: (v) {
+                  setLocal(() {
+                    movementType = v;
+                    if (v == 'RECALL') {
+                      qtyCtrl.text = '-${batch.quantity}';
+                    }
+                  });
+                },
+              ),
+              const SizedBox(height: 14),
+              CustomTextField(
+                controller: qtyCtrl,
+                label: 'Số lượng thay đổi (+ tăng / - giảm)',
+                keyboardType:
+                    const TextInputType.numberWithOptions(signed: true),
+                validator: (v) {
+                  final n = int.tryParse(v?.trim() ?? '');
+                  if (n == null || n == 0) return 'Nhập số nguyên khác 0';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              CustomTextField(
+                controller: reasonCtrl,
+                label: 'Lý do',
+                hint: 'vd: Kiểm kê cuối tháng / Thu hồi lô lỗi',
+                maxLines: 2,
+              ),
+            ],
+          ),
+        ),
+      ),
+      footerBuilder: (ctx) => [
+        LgButton(
+          label: 'Hủy',
+          variant: LgButtonVariant.secondary,
+          onPressed: () => Navigator.pop(ctx),
+        ),
+        LgButton(
+          label: 'Xác nhận',
+          variant: LgButtonVariant.accent,
+          onPressed: () async {
+            if (!formKey.currentState!.validate()) return;
+            final err = await vm.adjustOrRecall(
+              batchId: batch.batchId,
+              movementType: movementType,
+              quantityChange: int.parse(qtyCtrl.text.trim()),
+              reason: reasonCtrl.text.trim(),
+            );
+            if (ctx.mounted) Navigator.pop(ctx);
+            if (context.mounted) {
+              context.showSnack(
+                err ?? 'Đã cập nhật tồn kho lô ${batch.batchNumber}',
+                isError: err != null,
+              );
+            }
+          },
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showUnitConversionsModal(
+    BuildContext context,
+    MedicineStockSummaryModel medicine,
+  ) async {
+    final vm = context.read<MedicinesViewModel>();
+    final lg = LgColors.of(context);
+    final unitNameCtrl = TextEditingController();
+    final factorCtrl = TextEditingController(text: '10');
+    final convertQtyCtrl = TextEditingController(text: '1');
+    String? convertResult;
+    int? editingId;
+
+    await showLgModal(
+      context: context,
+      title: 'Quy đổi đơn vị tính',
+      subtitle: '${medicine.medicineName} (Đơn vị gốc: ${medicine.baseUnit})',
+      icon: Icons.swap_horiz_rounded,
+      maxWidth: 560,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => FutureBuilder<List<MedicineUnitModel>>(
+          future: vm.loadUnitConversions(medicine.medicineId),
+          builder: (ctx, snap) {
+            final units = snap.data ?? const [];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (snap.connectionState == ConnectionState.waiting)
+                  const SizedBox(height: 80, child: LoadingWidget())
+                else if (units.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      'Chưa có đơn vị quy đổi nào ngoài ${medicine.baseUnit}.',
+                      style: LgText.callout(lg),
+                    ),
+                  )
+                else
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: lg.hairline),
+                      borderRadius: LgRadius.cardAll,
+                    ),
+                    child: Column(
+                      children: [
+                        for (int i = 0; i < units.length; i++) ...[
+                          ListTile(
+                            dense: true,
+                            title: Text(
+                              units[i].unitName,
+                              style: LgText.headline(lg),
+                            ),
+                            subtitle: Text(
+                              '1 ${units[i].unitName} = ${units[i].conversionToBase} ${medicine.baseUnit}',
+                              style: LgText.subhead(lg),
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  icon: Icon(Icons.edit_outlined,
+                                      size: 16, color: lg.ink2),
+                                  onPressed: () => setLocal(() {
+                                    editingId = units[i].id;
+                                    unitNameCtrl.text = units[i].unitName;
+                                    factorCtrl.text =
+                                        '${units[i].conversionToBase}';
+                                  }),
+                                ),
+                                IconButton(
+                                  icon: Icon(Icons.delete_outline_rounded,
+                                      size: 16, color: lg.dangerText),
+                                  onPressed: () async {
+                                    await vm.deleteUnitConversion(units[i].id);
+                                    setLocal(() {});
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (i < units.length - 1)
+                            Divider(height: 1, color: lg.hairline),
+                        ],
+                      ],
+                    ),
+                  ),
+                Text(
+                  editingId == null
+                      ? 'Thêm đơn vị mới'
+                      : 'Cập nhật đơn vị quy đổi',
+                  style: LgText.headline(lg),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: CustomTextField(
+                        controller: unitNameCtrl,
+                        label: 'Tên đơn vị',
+                        hint: 'Vỉ / Hộp',
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: CustomTextField(
+                        controller: factorCtrl,
+                        label: 'Hệ số',
+                        keyboardType: TextInputType.number,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    LgButton(
+                      label: editingId == null ? 'Thêm' : 'Lưu',
+                      variant: LgButtonVariant.accent,
+                      onPressed: () async {
+                        final name = unitNameCtrl.text.trim();
+                        final factor = int.tryParse(factorCtrl.text.trim()) ?? 0;
+                        if (name.isEmpty || factor <= 0) return;
+                        final err = await vm.saveUnitConversion(
+                          id: editingId,
+                          medicineId: medicine.medicineId,
+                          unitName: name,
+                          factor: factor,
+                        );
+                        if (err != null && context.mounted) {
+                          context.showSnack(err, isError: true);
+                          return;
+                        }
+                        unitNameCtrl.clear();
+                        factorCtrl.text = '10';
+                        editingId = null;
+                        setLocal(() {});
+                      },
+                    ),
+                  ],
+                ),
+                if (units.isNotEmpty) ...[
+                  Divider(height: 24, color: lg.hairline),
+                  Text('Công cụ tính quy đổi nhanh', style: LgText.headline(lg)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: CustomTextField(
+                          controller: convertQtyCtrl,
+                          label: 'Số lượng (${units.first.unitName})',
+                          keyboardType: TextInputType.number,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      LgButton(
+                        label: 'Quy đổi',
+                        variant: LgButtonVariant.secondary,
+                        onPressed: () async {
+                          final q = num.tryParse(convertQtyCtrl.text.trim()) ?? 1;
+                          try {
+                            final r = await vm.convertUnit(
+                              medicineId: medicine.medicineId,
+                              unitName: units.first.unitName,
+                              quantity: q,
+                            );
+                            setLocal(() {
+                              convertResult =
+                                  '$q ${r.unitName} = ${r.baseQuantity} ${r.baseUnit}';
+                            });
+                          } catch (e) {
+                            if (context.mounted) {
+                              context.showSnack('Lỗi quy đổi: $e', isError: true);
+                            }
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                  if (convertResult != null) ...[
+                    const SizedBox(height: 8),
+                    LgBadge(
+                      label: convertResult!,
+                      tone: LgTone.info,
+                      dot: false,
+                    ),
+                  ],
+                ],
+              ],
+            );
+          },
+        ),
+      ),
+      footerBuilder: (ctx) => [
+        LgButton(
+          label: 'Đóng',
+          variant: LgButtonVariant.primary,
+          onPressed: () => Navigator.pop(ctx),
+        ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final lg = LgColors.of(context);
     final vm = context.watch<MedicinesViewModel>();
+    final pad = LgSpacing.pagePad(context);
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1200),
-        child: Column(
-          children: [
-            Material(
-              color: context.theme.appBarTheme.backgroundColor,
-              child: TabBar(
-                controller: _tabController,
-                tabs: const [
-                  Tab(text: 'Danh mục & Tồn kho'),
-                  Tab(text: 'Thẻ kho (Biến động)'),
+    if (vm.isLoading && vm.stocks.isEmpty && vm.categories.isEmpty) {
+      return const LoadingWidget(message: 'Đang tải kho & danh mục thuốc...');
+    }
+
+    if (vm.errorMessage != null && vm.stocks.isEmpty) {
+      return EmptyStateWidget(
+        icon: Icons.cloud_off_rounded,
+        title: 'Không tải được dữ liệu kho thuốc',
+        subtitle: vm.errorMessage,
+        action: LgButton(
+          label: 'Thử lại',
+          icon: Icons.refresh_rounded,
+          onPressed: vm.loadInitial,
+        ),
+      );
+    }
+
+    return Padding(
+      padding: EdgeInsets.all(pad),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              LgSegmentedControl<int>(
+                items: [
+                  (0, 'Thuốc & Tồn kho (${vm.stocks.length})'),
+                  (1, 'Danh mục (${vm.categories.length})'),
+                  (2, 'Thẻ kho (${vm.movements.length})'),
+                ],
+                value: _tab,
+                onChanged: (v) => setState(() => _tab = v),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  LgButton(
+                    label: 'Làm mới',
+                    icon: Icons.refresh_rounded,
+                    variant: LgButtonVariant.secondary,
+                    onPressed: vm.loadInitial,
+                  ),
+                  if (_tab == 0) ...[
+                    const SizedBox(width: 8),
+                    LgButton(
+                      label: 'Thêm thuốc',
+                      icon: Icons.add_rounded,
+                      variant: LgButtonVariant.accent,
+                      onPressed: () => _showMedicineFormModal(context),
+                    ),
+                  ] else if (_tab == 1) ...[
+                    const SizedBox(width: 8),
+                    LgButton(
+                      label: 'Thêm danh mục',
+                      icon: Icons.add_rounded,
+                      variant: LgButtonVariant.accent,
+                      onPressed: () => _showCategoryModal(context),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: switch (_tab) {
+              0 => _buildMedicinesTab(context, vm, lg),
+              1 => _buildCategoriesTab(context, vm, lg),
+              _ => _buildMovementsTab(context, vm, lg),
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMedicinesTab(
+    BuildContext context,
+    MedicinesViewModel vm,
+    LgColors lg,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LgCard(
+          padding: const EdgeInsets.all(14),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: 260,
+                child: CustomTextField(
+                  controller: _searchCtrl,
+                  label: 'Tìm thuốc',
+                  hint: 'Nhập tên thuốc...',
+                  prefixIcon: Icons.search_rounded,
+                  onChanged: _onSearchChanged,
+                ),
+              ),
+              SizedBox(
+                width: 200,
+                child: DropdownButtonFormField<int?>(
+                  initialValue: vm.selectedCategoryId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Danh mục'),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('Tất cả danh mục'),
+                    ),
+                    ...vm.categories.map(
+                      (c) => DropdownMenuItem<int?>(
+                        value: c.id,
+                        child: Text(c.name, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) => vm.search(
+                    categoryId: v,
+                    clearCategory: v == null,
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 170,
+                child: DropdownButtonFormField<String>(
+                  initialValue: vm.statusFilter ?? '',
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Trạng thái'),
+                  items: const [
+                    DropdownMenuItem(value: '', child: Text('Tất cả')),
+                    DropdownMenuItem(value: 'ACTIVE', child: Text('Đang bán')),
+                    DropdownMenuItem(value: 'INACTIVE', child: Text('Ngừng bán')),
+                  ],
+                  onChanged: (v) => vm.search(
+                    status: v,
+                    clearStatus: v == null || v.isEmpty,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: LgCard(
+            padded: false,
+            child: SingleChildScrollView(
+              child: LgDataTable<MedicineStockSummaryModel>(
+                minWidth: 820,
+                rows: vm.stocks,
+                emptyWidget: const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: EmptyStateWidget(
+                    icon: Icons.medication_outlined,
+                    title: 'Không tìm thấy thuốc nào',
+                  ),
+                ),
+                columns: [
+                  LgTableColumn(
+                    header: 'Thuốc',
+                    flex: 3,
+                    cell: (_, m) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(m.medicineName, style: LgText.headline(lg)),
+                        Text(
+                          '${m.categoryName ?? 'Chưa phân loại'} • ĐVT: ${m.baseUnit}',
+                          style: LgText.caption(lg),
+                        ),
+                      ],
+                    ),
+                  ),
+                  LgTableColumn(
+                    header: 'Giá Bán',
+                    width: 110,
+                    align: TextAlign.end,
+                    cell: (_, m) => Text(
+                      m.salePrice.toVnd(),
+                      style: LgText.tabular(lg, weight: FontWeight.w500),
+                    ),
+                  ),
+                  LgTableColumn(
+                    header: 'Khả Dụng',
+                    width: 100,
+                    align: TextAlign.end,
+                    cell: (_, m) => Text(
+                      '${m.availableQuantity}',
+                      style: LgText.tabular(
+                        lg,
+                        weight: FontWeight.w600,
+                        color: m.availableQuantity < 50
+                            ? lg.warningText
+                            : lg.ink,
+                      ),
+                    ),
+                  ),
+                  LgTableColumn(
+                    header: 'Hết Hạn',
+                    width: 90,
+                    align: TextAlign.end,
+                    cell: (_, m) => Text(
+                      '${m.expiredQuantity}',
+                      style: LgText.tabular(
+                        lg,
+                        color: m.expiredQuantity > 0 ? lg.dangerText : lg.ink3,
+                      ),
+                    ),
+                  ),
+                  LgTableColumn(
+                    header: 'Trạng Thái',
+                    width: 120,
+                    cell: (_, m) => LgBadge(
+                      label: m.status == 'ACTIVE' ? 'Đang bán' : 'Ngừng bán',
+                      tone: m.status == 'ACTIVE'
+                          ? LgTone.success
+                          : LgTone.neutral,
+                    ),
+                  ),
+                  LgTableColumn(
+                    header: 'Thao Tác',
+                    width: 180,
+                    align: TextAlign.end,
+                    cell: (_, m) => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Xem lô & điều chỉnh kho',
+                          icon: Icon(Icons.layers_outlined,
+                              size: 17, color: lg.ink2),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _showBatchesModal(context, m),
+                        ),
+                        IconButton(
+                          tooltip: 'Quy đổi đơn vị',
+                          icon: Icon(Icons.swap_horiz_rounded,
+                              size: 17, color: lg.ink2),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _showUnitConversionsModal(context, m),
+                        ),
+                        IconButton(
+                          tooltip: 'Sửa thông tin thuốc',
+                          icon: Icon(Icons.edit_outlined,
+                              size: 17, color: lg.ink2),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () =>
+                              _showMedicineFormModal(context, existing: m),
+                        ),
+                        IconButton(
+                          tooltip: m.status == 'ACTIVE'
+                              ? 'Ngừng kinh doanh'
+                              : 'Mở bán lại',
+                          icon: Icon(
+                            m.status == 'ACTIVE'
+                                ? Icons.toggle_on_rounded
+                                : Icons.toggle_off_outlined,
+                            size: 20,
+                            color: m.status == 'ACTIVE'
+                                ? lg.successText
+                                : lg.ink3,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () async {
+                            final err =
+                                await vm.toggleMedicineStatus(m.medicineId);
+                            if (context.mounted) {
+                              context.showSnack(
+                                err ?? 'Đã cập nhật trạng thái thuốc',
+                                isError: err != null,
+                              );
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
-            Expanded(
-              child: TabBarView(
-                controller: _tabController,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCategoriesTab(
+    BuildContext context,
+    MedicinesViewModel vm,
+    LgColors lg,
+  ) {
+    return LgCard(
+      padded: false,
+      child: SingleChildScrollView(
+        child: LgDataTable<MedicineCategoryModel>(
+          minWidth: 520,
+          rows: vm.categories,
+          emptyWidget: const Padding(
+            padding: EdgeInsets.all(32),
+            child: EmptyStateWidget(
+              icon: Icons.category_outlined,
+              title: 'Chưa có danh mục thuốc nào',
+            ),
+          ),
+          columns: [
+            LgTableColumn(
+              header: 'ID',
+              width: 72,
+              cell: (_, c) =>
+                  Text('#${c.id}', style: LgText.tabular(lg, color: lg.ink2)),
+            ),
+            LgTableColumn(
+              header: 'Tên Danh Mục',
+              flex: 2,
+              cell: (_, c) => Text(c.name, style: LgText.headline(lg)),
+            ),
+            LgTableColumn(
+              header: 'Slug',
+              flex: 2,
+              cell: (_, c) => LgBadge(label: c.slug, dot: false),
+            ),
+            LgTableColumn(
+              header: 'Thao Tác',
+              width: 110,
+              align: TextAlign.end,
+              cell: (_, c) => Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _searchCtrl,
-                                decoration: InputDecoration(
-                                  hintText: 'Tìm tên thuốc...',
-                                  prefixIcon: const Icon(Icons.search_rounded),
-                                  suffixIcon: _searchCtrl.text.isNotEmpty
-                                      ? IconButton(
-                                          icon: const Icon(Icons.clear_rounded),
-                                          onPressed: () {
-                                            _searchCtrl.clear();
-                                            vm.search(keyword: '');
-                                          },
-                                        )
-                                      : null,
-                                ),
-                                onSubmitted: (v) => vm.search(keyword: v),
-                                onChanged: (v) => vm.search(keyword: v),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            IconButton.filledTonal(
-                              tooltip: 'Thêm danh mục thuốc',
-                              onPressed: () => _showAddCategoryDialog(context),
-                              icon:
-                                  const Icon(Icons.create_new_folder_outlined),
-                            ),
-                            const SizedBox(width: 8),
-                            FilledButton.icon(
-                              onPressed: () => _showMedicineFormDialog(context),
-                              icon: const Icon(Icons.add_rounded, size: 18),
-                              label: const Text('Thêm thuốc'),
-                            ),
-                          ],
-                        ),
-                      ),
-                      SizedBox(
-                        height: 44,
-                        child: ListView(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: FilterChip(
-                                label: const Text('Tất cả'),
-                                selected: vm.selectedCategoryId == null,
-                                onSelected: (_) =>
-                                    vm.search(clearCategory: true),
-                              ),
-                            ),
-                            ...vm.categories.map(
-                              (cat) => Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: FilterChip(
-                                  label: Text(cat.name),
-                                  selected: vm.selectedCategoryId == cat.id,
-                                  onSelected: (_) =>
-                                      vm.search(categoryId: cat.id),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Expanded(
-                        child: vm.isLoading
-                            ? const LoadingWidget(
-                                message: 'Đang tải tồn kho...')
-                            : vm.errorMessage != null
-                                ? EmptyStateWidget(
-                                    icon: Icons.cloud_off_rounded,
-                                    title: 'Không kết nối được Core Service',
-                                    subtitle: vm.errorMessage,
-                                    action: ElevatedButton.icon(
-                                      onPressed: vm.loadInitial,
-                                      icon: const Icon(Icons.refresh_rounded),
-                                      label: const Text('Thử lại'),
-                                    ),
-                                  )
-                                : vm.stocks.isEmpty
-                                    ? const EmptyStateWidget(
-                                        icon: Icons.medication_outlined,
-                                        title: 'Không tìm thấy thuốc',
-                                      )
-                                    : RefreshIndicator(
-                                        onRefresh: vm.loadInitial,
-                                        child: ListView.separated(
-                                          padding: const EdgeInsets.all(16),
-                                          itemCount: vm.stocks.length,
-                                          separatorBuilder: (_, _) =>
-                                              const SizedBox(height: 10),
-                                          itemBuilder: (context, index) {
-                                            final item = vm.stocks[index];
-                                            final isInactive =
-                                                item.status.toUpperCase() ==
-                                                    'INACTIVE';
-                                            final lowStock =
-                                                item.availableQuantity < 50;
-                                            final badgeLabel = isInactive
-                                                ? 'Ngừng bán'
-                                                : lowStock
-                                                    ? 'Tồn thấp'
-                                                    : 'Sẵn sàng';
-                                            final badgeColor = isInactive
-                                                ? AppColors.error
-                                                : lowStock
-                                                    ? AppColors.warning
-                                                    : AppColors.success;
-                                            return Card(
-                                              clipBehavior: Clip.antiAlias,
-                                              child: InkWell(
-                                                onTap: () => _showBatchesSheet(
-                                                    context, item),
-                                                child: Padding(
-                                                  padding:
-                                                      const EdgeInsets.all(14),
-                                                  child: Row(
-                                                    children: [
-                                                      CircleAvatar(
-                                                        backgroundColor:
-                                                            (isInactive
-                                                                    ? AppColors
-                                                                        .error
-                                                                    : AppColors
-                                                                        .primary)
-                                                                .withValues(
-                                                                    alpha:
-                                                                        0.12),
-                                                        child: Icon(
-                                                          Icons
-                                                              .medication_liquid_rounded,
-                                                          color: isInactive
-                                                              ? AppColors.error
-                                                              : AppColors
-                                                                  .primary,
-                                                        ),
-                                                      ),
-                                                      const SizedBox(width: 12),
-                                                      Expanded(
-                                                        child: Column(
-                                                          crossAxisAlignment:
-                                                              CrossAxisAlignment
-                                                                  .start,
-                                                          children: [
-                                                            Text(
-                                                              item.medicineName,
-                                                              style:
-                                                                  const TextStyle(
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w600,
-                                                              ),
-                                                              maxLines: 2,
-                                                              overflow:
-                                                                  TextOverflow
-                                                                      .ellipsis,
-                                                            ),
-                                                            const SizedBox(
-                                                                height: 4),
-                                                            Text(
-                                                              'ĐVT: ${item.baseUnit} • Giá: ${item.salePrice.toVnd()} • Khả dụng: ${item.availableQuantity}'
-                                                              '${item.expiredQuantity > 0 ? ' • Hết hạn: ${item.expiredQuantity}' : ''}',
-                                                              style: context
-                                                                  .textTheme
-                                                                  .bodySmall,
-                                                              maxLines: 2,
-                                                              overflow:
-                                                                  TextOverflow
-                                                                      .ellipsis,
-                                                            ),
-                                                          ],
-                                                        ),
-                                                      ),
-                                                      const SizedBox(width: 8),
-                                                      StatusBadge(
-                                                        label: badgeLabel,
-                                                        color: badgeColor,
-                                                      ),
-                                                      PopupMenuButton<String>(
-                                                        tooltip: 'Thao tác',
-                                                        onSelected:
-                                                            (action) async {
-                                                          if (action ==
-                                                              'edit') {
-                                                            _showMedicineFormDialog(
-                                                              context,
-                                                              existing: item,
-                                                            );
-                                                          } else if (action ==
-                                                              'units') {
-                                                            _showUnitConversionsSheet(
-                                                              context,
-                                                              item,
-                                                            );
-                                                          } else if (action ==
-                                                              'toggle') {
-                                                            final err = await vm
-                                                                .toggleMedicineStatus(
-                                                              item.medicineId,
-                                                            );
-                                                            if (context
-                                                                .mounted) {
-                                                              context.showSnack(
-                                                                err ??
-                                                                    (isInactive
-                                                                        ? 'Đã kích hoạt lại ${item.medicineName}'
-                                                                        : 'Đã ngừng kinh doanh ${item.medicineName}'),
-                                                                isError:
-                                                                    err != null,
-                                                              );
-                                                            }
-                                                          }
-                                                        },
-                                                        itemBuilder: (_) => [
-                                                          const PopupMenuItem(
-                                                            value: 'edit',
-                                                            child: Row(
-                                                              children: [
-                                                                Icon(
-                                                                  Icons
-                                                                      .edit_outlined,
-                                                                  size: 18,
-                                                                ),
-                                                                SizedBox(
-                                                                    width: 8),
-                                                                Text(
-                                                                    'Sửa thuốc'),
-                                                              ],
-                                                            ),
-                                                          ),
-                                                          const PopupMenuItem(
-                                                            value: 'units',
-                                                            child: Row(
-                                                              children: [
-                                                                Icon(
-                                                                  Icons
-                                                                      .swap_horiz_rounded,
-                                                                  size: 18,
-                                                                ),
-                                                                SizedBox(
-                                                                    width: 8),
-                                                                Text(
-                                                                    'Quy đổi đơn vị'),
-                                                              ],
-                                                            ),
-                                                          ),
-                                                          PopupMenuItem(
-                                                            value: 'toggle',
-                                                            child: Row(
-                                                              children: [
-                                                                Icon(
-                                                                  isInactive
-                                                                      ? Icons
-                                                                          .play_circle_outline_rounded
-                                                                      : Icons
-                                                                          .pause_circle_outline_rounded,
-                                                                  size: 18,
-                                                                  color: isInactive
-                                                                      ? AppColors
-                                                                          .success
-                                                                      : AppColors
-                                                                          .error,
-                                                                ),
-                                                                const SizedBox(
-                                                                    width: 8),
-                                                                Text(
-                                                                  isInactive
-                                                                      ? 'Kích hoạt lại'
-                                                                      : 'Ngừng kinh doanh',
-                                                                ),
-                                                              ],
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                      ),
-                      ),
-                    ],
+                  IconButton(
+                    tooltip: 'Sửa danh mục',
+                    icon: Icon(Icons.edit_outlined, size: 17, color: lg.ink2),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _showCategoryModal(context, existing: c),
                   ),
-                  vm.isLoading
-                      ? const LoadingWidget()
-                      : vm.errorMessage != null
-                          ? EmptyStateWidget(
-                              icon: Icons.cloud_off_rounded,
-                              title: 'Không tải được thẻ kho',
-                              subtitle: vm.errorMessage,
-                              action: ElevatedButton.icon(
-                                onPressed: vm.loadInitial,
-                                icon: const Icon(Icons.refresh_rounded),
-                                label: const Text('Thử lại'),
-                              ),
-                            )
-                          : vm.movements.isEmpty
-                              ? const EmptyStateWidget(
-                                  icon: Icons.history_rounded,
-                                  title: 'Chưa có lịch sử biến động kho',
-                                )
-                              : ListView.separated(
-                                  padding: const EdgeInsets.all(16),
-                                  itemCount: vm.movements.length,
-                                  separatorBuilder: (_, _) =>
-                                      const SizedBox(height: 8),
-                                  itemBuilder: (context, index) {
-                                    final mv = vm.movements[index];
-                                    final isPositive = mv.quantityChange > 0;
-                                    final color = isPositive
-                                        ? AppColors.success
-                                        : AppColors.error;
-                                    return Card(
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(14),
-                                        child: Row(
-                                          children: [
-                                            CircleAvatar(
-                                              backgroundColor:
-                                                  color.withValues(alpha: 0.14),
-                                              child: Icon(
-                                                isPositive
-                                                    ? Icons.arrow_downward_rounded
-                                                    : Icons.arrow_upward_rounded,
-                                                color: color,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    '${mv.medicineName} (${mv.batchNumber})',
-                                                    style: const TextStyle(
-                                                        fontWeight:
-                                                            FontWeight.w600),
-                                                    maxLines: 2,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                  ),
-                                                  const SizedBox(height: 2),
-                                                  Text(
-                                                    '${mv.movementType} • ${mv.createdAt.toDdMmYyyyHm()}',
-                                                    style: context
-                                                        .textTheme.bodySmall,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              '${isPositive ? '+' : ''}${mv.quantityChange} ${mv.baseUnit}',
-                                              style: TextStyle(
-                                                color: color,
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 14,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
+                  IconButton(
+                    tooltip: 'Xóa danh mục',
+                    icon: Icon(Icons.delete_outline_rounded,
+                        size: 17, color: lg.dangerText),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () async {
+                      final ok = await showLgConfirmDialog(
+                        context: context,
+                        title: 'Xóa danh mục "${c.name}"',
+                        message:
+                            'Hành động này không thể hoàn tác. Bạn chắc chắn muốn xóa?',
+                        confirmLabel: 'Xóa',
+                        destructive: true,
+                      );
+                      if (!ok || !context.mounted) return;
+                      final err = await vm.deleteCategory(c.id);
+                      if (context.mounted) {
+                        context.showSnack(
+                          err ?? 'Đã xóa danh mục ${c.name}',
+                          isError: err != null,
+                        );
+                      }
+                    },
+                  ),
                 ],
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildMovementsTab(
+    BuildContext context,
+    MedicinesViewModel vm,
+    LgColors lg,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LgCard(
+          padding: const EdgeInsets.all(14),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: 220,
+                child: DropdownButtonFormField<int?>(
+                  initialValue: vm.movementMedicineId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Lọc theo thuốc'),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('Tất cả thuốc'),
+                    ),
+                    ...vm.stocks.map(
+                      (m) => DropdownMenuItem<int?>(
+                        value: m.medicineId,
+                        child: Text(
+                          m.medicineName,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) => vm.loadMovements(
+                    medicineId: v,
+                    clearMedicine: v == null,
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 180,
+                child: DropdownButtonFormField<String>(
+                  initialValue: vm.movementType ?? '',
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Loại giao dịch'),
+                  items: const [
+                    DropdownMenuItem(value: '', child: Text('Tất cả')),
+                    DropdownMenuItem(value: 'IMPORT', child: Text('IMPORT')),
+                    DropdownMenuItem(value: 'SALE', child: Text('SALE')),
+                    DropdownMenuItem(value: 'ADJUST', child: Text('ADJUST')),
+                    DropdownMenuItem(value: 'RECALL', child: Text('RECALL')),
+                  ],
+                  onChanged: (v) => vm.loadMovements(
+                    movementType: v,
+                    clearType: v == null || v.isEmpty,
+                  ),
+                ),
+              ),
+              LgButton(
+                label: vm.movementFromDate == null
+                    ? 'Lọc ngày'
+                    : '${vm.movementFromDate!.toDdMmYyyy()} - ${vm.movementToDate?.toDdMmYyyy() ?? '...'}',
+                icon: Icons.date_range_outlined,
+                variant: LgButtonVariant.secondary,
+                onPressed: () async {
+                  final picked = await showDateRangePicker(
+                    context: context,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime.now().add(const Duration(days: 1)),
+                  );
+                  if (picked != null) {
+                    vm.loadMovements(
+                      fromDate: picked.start,
+                      toDate: picked.end,
+                    );
+                  }
+                },
+              ),
+              if (vm.movementMedicineId != null ||
+                  vm.movementType != null ||
+                  vm.movementFromDate != null)
+                LgButton(
+                  label: 'Xóa lọc',
+                  variant: LgButtonVariant.ghost,
+                  onPressed: () => vm.loadMovements(
+                    clearMedicine: true,
+                    clearType: true,
+                    clearDates: true,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: vm.isMovementsLoading
+              ? const LoadingWidget()
+              : LgCard(
+                  padded: false,
+                  child: SingleChildScrollView(
+                    child: LgDataTable<StockMovementModel>(
+                      minWidth: 740,
+                      rows: vm.movements,
+                      emptyWidget: const Padding(
+                        padding: EdgeInsets.all(32),
+                        child: EmptyStateWidget(
+                          icon: Icons.history_rounded,
+                          title: 'Chưa có biến động thẻ kho',
+                        ),
+                      ),
+                      columns: [
+                        LgTableColumn(
+                          header: 'Thời Gian',
+                          width: 145,
+                          cell: (_, m) => Text(
+                            m.createdAt.toDateTimeShort(),
+                            style: LgText.callout(lg),
+                          ),
+                        ),
+                        LgTableColumn(
+                          header: 'Thuốc / Lô',
+                          flex: 2,
+                          cell: (_, m) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(m.medicineName, style: LgText.headline(lg)),
+                              Text('Lô ${m.batchNumber}',
+                                  style: LgText.caption(lg)),
+                            ],
+                          ),
+                        ),
+                        LgTableColumn(
+                          header: 'Loại',
+                          width: 110,
+                          cell: (_, m) => LgBadge(
+                            label: m.movementType,
+                            tone: m.movementType == 'IMPORT'
+                                ? LgTone.success
+                                : m.movementType == 'RECALL'
+                                    ? LgTone.danger
+                                    : m.movementType == 'SALE'
+                                        ? LgTone.info
+                                        : LgTone.warning,
+                          ),
+                        ),
+                        LgTableColumn(
+                          header: 'Thay Đổi',
+                          width: 110,
+                          align: TextAlign.end,
+                          cell: (_, m) => Text(
+                            '${m.quantityChange > 0 ? '+' : ''}${m.quantityChange}',
+                            style: LgText.tabular(
+                              lg,
+                              weight: FontWeight.w600,
+                              color: m.quantityChange >= 0
+                                  ? lg.successText
+                                  : lg.dangerText,
+                            ),
+                          ),
+                        ),
+                        LgTableColumn(
+                          header: 'Tham Chiếu',
+                          width: 120,
+                          align: TextAlign.end,
+                          cell: (_, m) => Text(
+                            m.referenceId != null ? '#${m.referenceId}' : '-',
+                            style: LgText.tabular(lg, color: lg.ink2),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+        ),
+      ],
     );
   }
 }

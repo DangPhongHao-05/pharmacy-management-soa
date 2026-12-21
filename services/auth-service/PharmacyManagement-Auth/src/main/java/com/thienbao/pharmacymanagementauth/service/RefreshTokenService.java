@@ -23,6 +23,25 @@ public class RefreshTokenService {
 	RefreshTokenRepository refreshTokenRepository;
 
 	@Transactional
+	public void validateAndRevoke(String jti) {
+		RefreshToken currentRefreshToken = refreshTokenRepository
+				.findByJti(jti)
+				.orElseThrow(() ->
+						new GlobalException(GlobalException.Type.INVALID_AUTHENTICATION, "Refresh token not found")
+				);
+
+		if (Boolean.TRUE.equals(currentRefreshToken.getRevoked())) {
+			throw new GlobalException(GlobalException.Type.INVALID_AUTHENTICATION, "Refresh token revoked");
+		}
+		if (currentRefreshToken.getExpiryDate().isBefore(Instant.now())) {
+			throw new GlobalException(GlobalException.Type.INVALID_AUTHENTICATION, "Refresh token expired");
+		}
+
+		currentRefreshToken.setRevoked(true);
+		refreshTokenRepository.save(currentRefreshToken);
+	}
+
+	@Transactional
 	public void revokeByJti(String jti) {
 		RefreshToken currentRefreshToken = findByJtiOrThrow(jti);
 		currentRefreshToken.setRevoked(true);

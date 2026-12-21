@@ -8,6 +8,7 @@ class StorageService {
   static const _keyRefreshToken = 'refresh_token';
   static const _keyUser = 'user_profile';
   static const _keyThemeMode = 'theme_mode';
+  static const _keyPharmacyProfile = 'pharmacy_profile';
 
   final SharedPreferences _prefs;
 
@@ -51,6 +52,21 @@ class StorageService {
 
   Future<void> saveUserJson(Map<String, dynamic> user) async {
     await _prefs.setString(_keyUser, jsonEncode(user));
+  }
+
+  // Pharmacy Profile JSON (local persistence)
+  Map<String, dynamic>? getPharmacyProfileJson() {
+    final raw = _prefs.getString(_keyPharmacyProfile);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> savePharmacyProfileJson(Map<String, dynamic> profile) async {
+    await _prefs.setString(_keyPharmacyProfile, jsonEncode(profile));
   }
 
   // Theme Mode

@@ -52,6 +52,11 @@ class ReportingRemoteDatasource {
     return res.data as List<dynamic>;
   }
 
+  Future<Map<String, dynamic>> getHealth() async {
+    final res = await _client.reportingDio.get(ApiConstants.reportHealth);
+    return res.data as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> getInventoryReport({
     int expiringDays = 90,
     int lowStockThreshold = 50,

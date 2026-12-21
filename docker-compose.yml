@@ -135,6 +135,19 @@ services:
     networks:
       - pharmacy-network
 
+  frontend-react:
+    build:
+      context: ./frontend/frontend_react
+      dockerfile: Dockerfile
+    container_name: pharmacy-frontend-react
+    ports:
+      - "5173:80"
+    depends_on:
+      - gateway
+    restart: unless-stopped
+    networks:
+      - pharmacy-network
+
 networks:
   pharmacy-network:
     driver: bridge

@@ -2,9 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/lg_tokens.dart';
 import '../../../core/utils/validators.dart';
-import '../../../core/widgets/custom_button.dart';
 import '../../../core/widgets/custom_text_field.dart';
 import '../../../core/widgets/loading_widget.dart';
 import '../../../models/medicine_model.dart';
@@ -12,7 +11,7 @@ import '../../../models/sale_model.dart';
 import '../../../shared/extensions/context_extensions.dart';
 import '../../../shared/extensions/format_extensions.dart';
 import '../../../shared/widgets/empty_state_widget.dart';
-import '../../../shared/widgets/status_badge.dart';
+import '../../../shared/widgets/lg/lg_widgets.dart';
 import '../viewmodels/sales_viewmodel.dart';
 
 class SalesPosView extends StatefulWidget {
@@ -22,16 +21,15 @@ class SalesPosView extends StatefulWidget {
   State<SalesPosView> createState() => _SalesPosViewState();
 }
 
-class _SalesPosViewState extends State<SalesPosView>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
+class _SalesPosViewState extends State<SalesPosView> {
+  int _tab = 0; // 0 = POS, 1 = Lịch sử đơn bán
   final _searchCtrl = TextEditingController();
+  final _discountCtrl = TextEditingController();
   String _searchText = '';
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
     Future.microtask(() {
       if (mounted) context.read<SalesViewModel>().loadInitial();
     });
@@ -39,8 +37,8 @@ class _SalesPosViewState extends State<SalesPosView>
 
   @override
   void dispose() {
-    _tabController.dispose();
     _searchCtrl.dispose();
+    _discountCtrl.dispose();
     super.dispose();
   }
 
@@ -77,1105 +75,1504 @@ class _SalesPosViewState extends State<SalesPosView>
     );
     final formKey = GlobalKey<FormState>();
 
-    showDialog(
+    await showLgModal(
       context: context,
+      title: 'Thêm vào giỏ hàng',
+      subtitle: medicine.medicineName,
+      icon: Icons.add_shopping_cart_rounded,
+      maxWidth: 440,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text(
-            'Thêm: ${medicine.medicineName}',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          content: Form(
-            key: formKey,
-            child: SizedBox(
-              width: 420,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DropdownButtonFormField<BatchDetailModel>(
-                      initialValue: selectedBatch,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Chọn lô xuất (FEFO)',
-                      ),
-                      items: batches
-                          .map((b) => DropdownMenuItem(
-                                value: b,
-                                child: Text(
-                                  '${b.batchNumber} • HSD ${b.expiryDate.toDdMmYyyy()} (Tồn: ${b.quantity})',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ))
-                          .toList(),
-                      onChanged: (b) {
-                        if (b != null) setLocal(() => selectedBatch = b);
-                      },
-                    ),
-                    if (units.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<MedicineUnitModel>(
-                        initialValue: selectedUnit,
-                        isExpanded: true,
-                        decoration:
-                            const InputDecoration(labelText: 'Đơn vị bán'),
-                        items: units
-                            .map((u) => DropdownMenuItem(
-                                  value: u,
-                                  child: Text(
-                                    '${u.unitName} (x${u.conversionToBase} ${medicine.baseUnit})',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ))
-                            .toList(),
-                        onChanged: (u) {
-                          if (u != null) {
-                            setLocal(() {
-                              selectedUnit = u;
-                              final basePrice = medicine.salePrice > 0
-                                  ? medicine.salePrice
-                                  : 5000;
-                              priceCtrl.text = (basePrice * u.conversionToBase)
-                                  .toInt()
-                                  .toString();
-                            });
-                          }
-                        },
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: CustomTextField(
-                            controller: qtyCtrl,
-                            label: 'Số lượng',
-                            keyboardType: TextInputType.number,
-                            validator: (v) {
-                              final err = Validators.positiveInt(v);
-                              if (err != null) return err;
-                              final qty = int.parse(v!.trim());
-                              final factor =
-                                  selectedUnit?.conversionToBase ?? 1;
-                              if (qty * factor > selectedBatch.quantity) {
-                                return 'Vượt tồn lô (${selectedBatch.quantity})';
-                              }
-                              return null;
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: CustomTextField(
-                            controller: priceCtrl,
-                            label: 'Đơn giá (₫)',
-                            keyboardType: TextInputType.number,
-                            validator: (v) => Validators.nonNegativeNumber(v),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+        builder: (ctx, setLocal) => Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DropdownButtonFormField<BatchDetailModel>(
+                initialValue: selectedBatch,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Chọn lô xuất (FEFO)',
                 ),
+                items: batches
+                    .map(
+                      (b) => DropdownMenuItem(
+                        value: b,
+                        child: Text(
+                          '${b.batchNumber} • HSD ${b.expiryDate.toDdMmYyyy()} (Tồn: ${b.quantity})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (b) {
+                  if (b != null) setLocal(() => selectedBatch = b);
+                },
               ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Hủy'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                if (!formKey.currentState!.validate()) return;
-                vm.addToCart(
-                  CartItem(
-                    medicine: medicine,
-                    batch: selectedBatch,
-                    unit: selectedUnit,
-                    quantity: int.parse(qtyCtrl.text.trim()),
-                    unitPrice: double.parse(priceCtrl.text.trim()),
+              if (units.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<MedicineUnitModel>(
+                  initialValue: selectedUnit,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Đơn vị bán'),
+                  items: units
+                      .map(
+                        (u) => DropdownMenuItem(
+                          value: u,
+                          child: Text(
+                            u.conversionToBase == 1
+                                ? '${u.unitName} (Đơn vị gốc)'
+                                : '${u.unitName} (x${u.conversionToBase} ${medicine.baseUnit})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (u) {
+                    if (u != null) {
+                      setLocal(() {
+                        selectedUnit = u;
+                        final basePrice =
+                            medicine.salePrice > 0 ? medicine.salePrice : 5000;
+                        priceCtrl.text =
+                            (basePrice * u.conversionToBase).toInt().toString();
+                      });
+                    }
+                  },
+                ),
+              ],
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: CustomTextField(
+                      controller: qtyCtrl,
+                      label: 'Số lượng',
+                      keyboardType: TextInputType.number,
+                      validator: Validators.positiveInt,
+                    ),
                   ),
-                );
-                Navigator.pop(ctx);
-              },
-              child: const Text('Thêm vào giỏ'),
-            ),
-          ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: CustomTextField(
+                      controller: priceCtrl,
+                      label: 'Đơn giá (đ)',
+                      keyboardType: TextInputType.number,
+                      validator: Validators.positiveNumber,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
+      footerBuilder: (ctx) => [
+        LgButton(
+          label: 'Hủy',
+          variant: LgButtonVariant.secondary,
+          onPressed: () => Navigator.pop(ctx),
+        ),
+        LgButton(
+          label: 'Thêm vào giỏ',
+          variant: LgButtonVariant.accent,
+          onPressed: () {
+            if (!formKey.currentState!.validate()) return;
+            final qty = int.parse(qtyCtrl.text.trim());
+            final price = double.parse(priceCtrl.text.trim());
+            final factor = selectedUnit?.conversionToBase ?? 1;
+            if (qty * factor > selectedBatch.quantity) {
+              context.showSnack(
+                'Số lượng quy đổi (${qty * factor}) vượt quá tồn lô (${selectedBatch.quantity} ${medicine.baseUnit})',
+                isError: true,
+              );
+              return;
+            }
+            vm.addToCart(
+              CartItem(
+                medicine: medicine,
+                batch: selectedBatch,
+                unit: selectedUnit,
+                quantity: qty,
+                unitPrice: price,
+              ),
+            );
+            Navigator.pop(ctx);
+          },
+        ),
+      ],
     );
   }
 
-  Future<void> _checkout(BuildContext context) async {
+  Future<void> _submitCartAndPay(BuildContext context) async {
     final vm = context.read<SalesViewModel>();
     try {
       final sale = await vm.submitSale();
+      _discountCtrl.clear();
       if (!context.mounted || sale == null) return;
-      context.showSnack('Đã lập phiếu bán #${sale.id}');
-      _showPaymentDialog(context, sale);
+      context.showSnack('Đã tạo đơn #${sale.id}. Tiến hành thanh toán.');
+      await _showPaymentModal(context, sale);
     } catch (e) {
       if (context.mounted) {
-        context.showSnack(
-          'Không thể tạo phiếu bán (Kiểm tra API Gateway port 8000 / Sales Service port 8300): $e',
-          isError: true,
-        );
+        context.showSnack('Tạo đơn thất bại: $e', isError: true);
       }
     }
   }
 
-  void _showPaymentDialog(BuildContext context, SaleModel sale) {
-    showDialog<bool>(
+  Future<void> _showPaymentModal(BuildContext context, SaleModel sale) async {
+    final vm = context.read<SalesViewModel>();
+    final lg = LgColors.of(context);
+    String method = 'CASH';
+    final cashCtrl = TextEditingController(
+      text: sale.totalPrice.toInt().toString(),
+    );
+    final refCtrl = TextEditingController();
+    bool isProcessing = false;
+
+    await showLgModal(
       context: context,
-      barrierDismissible: false,
-      builder: (_) => _PaymentDialog(
-        sale: sale,
-        onPaid: () {
-          if (!context.mounted) return;
-          context.showSnack('Thanh toán thành công!');
-          _showInvoiceDialog(context, sale.id);
-        },
-        onError: (msg) {
-          if (context.mounted) context.showSnack(msg, isError: true);
+      title: 'Thanh toán đơn #${sale.id}',
+      subtitle: 'Số tiền cần thu: ${sale.totalPrice.toVnd()}',
+      icon: Icons.payments_outlined,
+      maxWidth: 480,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final cash = double.tryParse(cashCtrl.text.trim()) ?? 0;
+          final change = (cash - sale.totalPrice).clamp(0, double.infinity);
+          final needsRef = method == 'BANK_TRANSFER' ||
+              method == 'CARD' ||
+              method == 'E_WALLET';
+
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: lg.surface2,
+                  borderRadius: LgRadius.cardAll,
+                  border: Border.all(color: lg.hairline),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Tổng thanh toán', style: LgText.callout(lg)),
+                    Text(
+                      sale.totalPrice.toVnd(),
+                      style: LgText.title1(lg),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text('Phương thức thanh toán', style: LgText.subhead(lg)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final m in const [
+                    ('CASH', 'Tiền mặt', Icons.payments_outlined),
+                    ('BANK_TRANSFER', 'Chuyển khoản', Icons.account_balance_outlined),
+                    ('CARD', 'Thẻ', Icons.credit_card_outlined),
+                    ('E_WALLET', 'Ví điện tử', Icons.wallet_outlined),
+                    ('PAYOS', 'VietQR payOS', Icons.qr_code_2_rounded),
+                  ])
+                    ChoiceChip(
+                      avatar: Icon(m.$3, size: 15),
+                      label: Text(m.$2),
+                      selected: method == m.$1,
+                      onSelected: (_) => setLocal(() => method = m.$1),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              if (method == 'CASH') ...[
+                CustomTextField(
+                  controller: cashCtrl,
+                  label: 'Tiền khách đưa (đ)',
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => setLocal(() {}),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final preset in <double>[
+                      sale.totalPrice,
+                      50000,
+                      100000,
+                      200000,
+                      500000,
+                    ].where((p) => p >= sale.totalPrice).toSet())
+                      ActionChip(
+                        label: Text(preset.toVnd()),
+                        onPressed: () {
+                          cashCtrl.text = preset.toInt().toString();
+                          setLocal(() {});
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Tiền thừa trả khách', style: LgText.callout(lg)),
+                    Text(
+                      change.toVnd(),
+                      style: LgText.tabular(
+                        lg,
+                        weight: FontWeight.w600,
+                        color: lg.successText,
+                      ),
+                    ),
+                  ],
+                ),
+              ] else if (needsRef) ...[
+                CustomTextField(
+                  controller: refCtrl,
+                  label: 'Mã tham chiếu giao dịch *',
+                  hint: 'vd: FT2635190123 / trace card / mã ví',
+                  prefixIcon: Icons.tag_rounded,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Bắt buộc nhập mã giao dịch cho phương thức $method.',
+                  style: LgText.caption(lg),
+                ),
+              ] else if (method == 'PAYOS') ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: lg.accent.withValues(alpha: 0.08),
+                    borderRadius: LgRadius.controlAll,
+                    border: Border.all(color: lg.accent.withValues(alpha: 0.2)),
+                  ),
+                  child: Text(
+                    'Hệ thống sẽ tạo mã VietQR payOS động và tự động kiểm tra trạng thái thanh toán mỗi 3 giây.',
+                    style: LgText.callout(lg, color: lg.accentStrong),
+                  ),
+                ),
+              ],
+              if (isProcessing) ...[
+                const SizedBox(height: 14),
+                const LinearProgressIndicator(),
+              ],
+            ],
+          );
         },
       ),
+      footerBuilder: (ctx) => [
+        LgButton(
+          label: 'Để sau',
+          variant: LgButtonVariant.secondary,
+          onPressed: () => Navigator.pop(ctx),
+        ),
+        LgButton(
+          label: method == 'PAYOS' ? 'Tạo mã VietQR' : 'Xác nhận thu tiền',
+          variant: LgButtonVariant.accent,
+          loading: isProcessing,
+          onPressed: () async {
+            if (method == 'PAYOS') {
+              Navigator.pop(ctx);
+              await _showPayosQrModal(context, sale);
+              return;
+            }
+            double? cashReceived;
+            String? ref;
+            if (method == 'CASH') {
+              cashReceived = double.tryParse(cashCtrl.text.trim()) ?? 0;
+              if (cashReceived < sale.totalPrice) {
+                context.showSnack(
+                  'Tiền khách đưa chưa đủ tổng thanh toán.',
+                  isError: true,
+                );
+                return;
+              }
+            } else {
+              ref = refCtrl.text.trim();
+              if (ref.isEmpty) {
+                context.showSnack(
+                  'Vui lòng nhập mã tham chiếu giao dịch.',
+                  isError: true,
+                );
+                return;
+              }
+            }
+            isProcessing = true;
+            final err = await vm.paySale(
+              saleId: sale.id,
+              method: method,
+              amount: sale.totalPrice,
+              transactionReference: ref,
+              cashReceived: cashReceived,
+            );
+            isProcessing = false;
+            if (!ctx.mounted) return;
+            Navigator.pop(ctx);
+            if (context.mounted) {
+              if (err != null) {
+                context.showSnack(err, isError: true);
+              } else {
+                context.showSnack('Thanh toán thành công đơn #${sale.id}');
+                await _showInvoiceModal(context, sale.id);
+              }
+            }
+          },
+        ),
+      ],
     );
   }
 
-  Future<void> _showInvoiceDialog(BuildContext context, int saleId) async {
-    final invoice = await context.read<SalesViewModel>().getInvoice(saleId);
-    if (!context.mounted) return;
+  Future<void> _showPayosQrModal(BuildContext context, SaleModel sale) async {
+    final vm = context.read<SalesViewModel>();
+    final lg = LgColors.of(context);
+    Map<String, dynamic> intent;
+    try {
+      intent = await vm.createPayosPayment(
+        saleId: sale.id,
+        amount: sale.totalPrice,
+        description: 'Don hang #${sale.id}',
+      );
+    } catch (e) {
+      if (context.mounted) {
+        context.showSnack('Không tạo được mã QR payOS: $e', isError: true);
+      }
+      return;
+    }
 
-    final lines = invoice['lines'] as List<dynamic>? ?? [];
-    showDialog(
+    if (!context.mounted) return;
+    final qrCode = intent['qrCode'] as String? ?? '';
+    final orderCode = (intent['orderCode'] as num?)?.toInt() ?? 0;
+    final intentId = (intent['id'] as num?)?.toInt() ?? orderCode;
+    String status = intent['status'] as String? ?? 'PENDING';
+    Timer? pollTimer;
+
+    await showLgModal(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.receipt_long_rounded, color: AppColors.primary),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Hóa đơn ${invoice['invoiceNumber'] ?? '#$saleId'}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+      title: 'Quét mã VietQR payOS',
+      subtitle: 'Đơn #${sale.id} • Mã GD: $orderCode',
+      icon: Icons.qr_code_2_rounded,
+      maxWidth: 420,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          pollTimer ??= Timer.periodic(const Duration(seconds: 3), (_) async {
+            try {
+              final res = await vm.checkPayosPaymentStatus(
+                saleId: sale.id,
+                orderCode: intentId,
+              );
+              final next = res['status'] as String? ??
+                  (res['payment'] as Map?)?['paymentStatus'] as String? ??
+                  status;
+              if (ctx.mounted) setLocal(() => status = next);
+              if (next == 'PAID') {
+                pollTimer?.cancel();
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (context.mounted) {
+                  context.showSnack('Thanh toán VietQR thành công!');
+                  await _showInvoiceModal(context, sale.id);
+                }
+              }
+            } catch (_) {}
+          });
+
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(sale.totalPrice.toVnd(), style: LgText.metric(lg)),
+              const SizedBox(height: 12),
+              if (qrCode.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: LgRadius.cardAll,
+                    border: Border.all(color: lg.hairline),
+                  ),
+                  child: QrImageView(
+                    data: qrCode,
+                    version: QrVersions.auto,
+                    size: 200,
+                  ),
+                )
+              else
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('Không có dữ liệu QR.'),
+                ),
+              const SizedBox(height: 12),
+              LgBadge(
+                label: status == 'PAID' ? 'Đã thanh toán' : 'Đang chờ thanh toán',
+                tone: status == 'PAID' ? LgTone.success : LgTone.warning,
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                'Tự động cập nhật mỗi 3 giây.',
+                style: LgText.caption(lg),
+              ),
+            ],
+          );
+        },
+      ),
+      footerBuilder: (ctx) => [
+        LgButton(
+          label: 'Hủy QR',
+          variant: LgButtonVariant.dangerGhost,
+          onPressed: () async {
+            pollTimer?.cancel();
+            try {
+              await vm.cancelPayosPayment(
+                saleId: sale.id,
+                orderCode: intentId,
+                reason: 'Nhân viên hủy từ POS',
+              );
+            } catch (_) {}
+            if (ctx.mounted) Navigator.pop(ctx);
+          },
         ),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('NHÀ THUỐC GPP AN TÂM',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                Text('Mã phiếu bán: #$saleId'),
-                const Divider(height: 20),
-                ...lines.map((line) {
-                  final m = line as Map<String, dynamic>;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
+        LgButton(
+          label: 'Kiểm tra ngay',
+          variant: LgButtonVariant.secondary,
+          onPressed: () async {
+            try {
+              final res = await vm.checkPayosPaymentStatus(
+                saleId: sale.id,
+                orderCode: intentId,
+              );
+              final paid = (res['payment'] as Map?)?['paymentStatus'] == 'PAID' ||
+                  res['status'] == 'PAID';
+              if (paid) {
+                pollTimer?.cancel();
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (context.mounted) {
+                  context.showSnack('Đã nhận thanh toán!');
+                  await _showInvoiceModal(context, sale.id);
+                }
+              } else if (context.mounted) {
+                context.showSnack('Giao dịch chưa hoàn tất.');
+              }
+            } catch (e) {
+              if (context.mounted) {
+                context.showSnack('Không kiểm tra được: $e', isError: true);
+              }
+            }
+          },
+        ),
+        LgButton(
+          label: 'Đóng',
+          variant: LgButtonVariant.primary,
+          onPressed: () {
+            pollTimer?.cancel();
+            Navigator.pop(ctx);
+          },
+        ),
+      ],
+    );
+    pollTimer?.cancel();
+  }
+
+  Future<void> _showSaleDetailModal(BuildContext context, int saleId) async {
+    final vm = context.read<SalesViewModel>();
+    final lg = LgColors.of(context);
+
+    await showLgModal(
+      context: context,
+      title: 'Chi tiết đơn bán #$saleId',
+      icon: Icons.receipt_long_outlined,
+      maxWidth: 620,
+      builder: (ctx) => FutureBuilder<List<dynamic>>(
+        future: Future.wait([
+          vm.getSaleDetail(saleId),
+          vm.getSalePayments(saleId).catchError((_) => <PaymentModel>[]),
+        ]),
+        builder: (ctx, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const SizedBox(height: 160, child: LoadingWidget());
+          }
+          if (snap.hasError || !snap.hasData) {
+            return Text('Không tải được chi tiết đơn: ${snap.error}');
+          }
+          final sale = snap.data![0] as SaleModel;
+          final payments = snap.data![1] as List<PaymentModel>;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  LgBadge(
+                    label: sale.status,
+                    tone: sale.status == 'COMPLETED'
+                        ? LgTone.success
+                        : sale.status == 'CANCELLED'
+                            ? LgTone.danger
+                            : LgTone.warning,
+                  ),
+                  LgBadge(
+                    label: 'Thanh toán: ${sale.paymentStatus}',
+                    tone: sale.paymentStatus == 'PAID'
+                        ? LgTone.success
+                        : LgTone.neutral,
+                    dot: false,
+                  ),
+                  if (sale.invoice != null)
+                    LgBadge(
+                      label: sale.invoice!.invoiceNumber,
+                      tone: LgTone.info,
+                      dot: false,
+                      tabular: true,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text('Danh sách thuốc', style: LgText.headline(lg)),
+              const SizedBox(height: 8),
+              Container(
+                decoration: BoxDecoration(
+                  border: Border.all(color: lg.hairline),
+                  borderRadius: LgRadius.cardAll,
+                ),
+                child: Column(
+                  children: [
+                    for (int i = 0; i < sale.details.length; i++) ...[
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    sale.details[i].medicineName ??
+                                        'Thuốc #${sale.details[i].medicineId}',
+                                    style: LgText.headline(lg),
+                                  ),
+                                  Text(
+                                    'Lô #${sale.details[i].batchId} • ${sale.details[i].quantity} ${sale.details[i].unitName ?? ''} × ${sale.details[i].unitPrice.toVnd()}',
+                                    style: LgText.subhead(lg),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              sale.details[i].lineTotal.toVnd(),
+                              style: LgText.tabular(lg, weight: FontWeight.w500),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (i < sale.details.length - 1)
+                        Divider(height: 1, color: lg.hairline),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              _summaryLine('Tạm tính', sale.subtotal.toVnd(), lg),
+              _summaryLine('Giảm giá', '-${sale.discountAmount.toVnd()}', lg),
+              Divider(height: 16, color: lg.hairline),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Tổng cộng', style: LgText.title3(lg)),
+                  Text(sale.totalPrice.toVnd(), style: LgText.title2(lg)),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Text('Lịch sử thanh toán (${payments.length})',
+                  style: LgText.headline(lg)),
+              const SizedBox(height: 8),
+              if (payments.isEmpty)
+                Text('Chưa có giao dịch thanh toán nào.',
+                    style: LgText.callout(lg))
+              else
+                for (final p in payments)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: lg.surface2,
+                      borderRadius: LgRadius.controlAll,
+                      border: Border.all(color: lg.hairline),
+                    ),
                     child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: Text(
-                            '${m['medicineName'] ?? 'Thuốc'} (${m['unitName'] ?? ''}) x${m['quantity']}',
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(p.method, style: LgText.headline(lg)),
+                              if (p.transactionReference != null &&
+                                  p.transactionReference!.isNotEmpty)
+                                Text(
+                                  'Ref: ${p.transactionReference}',
+                                  style: LgText.caption(lg),
+                                ),
+                              if (p.paidAt != null)
+                                Text(
+                                  p.paidAt!.toDateTimeShort(),
+                                  style: LgText.caption(lg),
+                                ),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          ((m['lineTotal'] as num?)?.toDouble() ?? 0).toVnd(),
-                          style: const TextStyle(fontWeight: FontWeight.w500),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              p.amount.toVnd(),
+                              style: LgText.tabular(lg, weight: FontWeight.w600),
+                            ),
+                            LgBadge(
+                              label: p.paymentStatus,
+                              tone: p.paymentStatus == 'PAID'
+                                  ? LgTone.success
+                                  : LgTone.warning,
+                              dot: false,
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  );
-                }),
-                const Divider(height: 20),
-                _InvoiceRow(
-                  label: 'Tạm tính',
-                  value:
-                      ((invoice['subtotal'] as num?)?.toDouble() ?? 0).toVnd(),
-                ),
-                _InvoiceRow(
-                  label: 'Giảm giá',
-                  value: ((invoice['discountAmount'] as num?)?.toDouble() ?? 0)
-                      .toVnd(),
-                ),
-                _InvoiceRow(
-                  label: 'Tổng thanh toán',
-                  value: ((invoice['totalAmount'] as num?)?.toDouble() ?? 0)
-                      .toVnd(),
-                  bold: true,
-                ),
-              ],
-            ),
-          ),
+                  ),
+            ],
+          );
+        },
+      ),
+      footerBuilder: (ctx) => [
+        LgButton(
+          label: 'Xem hóa đơn',
+          icon: Icons.receipt_outlined,
+          variant: LgButtonVariant.secondary,
+          onPressed: () {
+            Navigator.pop(ctx);
+            _showInvoiceModal(context, saleId);
+          },
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Đóng'),
+        LgButton(
+          label: 'Đóng',
+          variant: LgButtonVariant.primary,
+          onPressed: () => Navigator.pop(ctx),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showInvoiceModal(BuildContext context, int saleId) async {
+    final vm = context.read<SalesViewModel>();
+    final lg = LgColors.of(context);
+    Map<String, dynamic> inv;
+    try {
+      inv = await vm.getInvoice(saleId);
+    } catch (e) {
+      if (context.mounted) {
+        context.showSnack('Không tải được hóa đơn: $e', isError: true);
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    final lines = inv['lines'] as List<dynamic>? ?? [];
+
+    await showLgModal(
+      context: context,
+      title: 'Hóa đơn bán lẻ',
+      subtitle: 'Số: ${inv['invoiceNumber'] ?? '#$saleId'}',
+      icon: Icons.receipt_outlined,
+      maxWidth: 460,
+      builder: (ctx) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'PharmaSOA',
+            textAlign: TextAlign.center,
+            style: LgText.title2(lg),
           ),
-          ElevatedButton.icon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              context.showSnack('Đã gửi lệnh in hóa đơn');
-            },
-            icon: const Icon(Icons.print_outlined, size: 18),
-            label: const Text('In hóa đơn'),
+          const SizedBox(height: 2),
+          Text(
+            'Mã đơn #$saleId',
+            textAlign: TextAlign.center,
+            style: LgText.callout(lg),
+          ),
+          Divider(height: 20, color: lg.hairline),
+          for (final l in lines)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${l['medicineName'] ?? 'Thuốc'} (${l['quantity']} ${l['unitName'] ?? ''})',
+                      style: LgText.body(lg),
+                    ),
+                  ),
+                  Text(
+                    ((l['lineTotal'] as num?)?.toDouble() ?? 0).toVnd(),
+                    style: LgText.tabular(lg),
+                  ),
+                ],
+              ),
+            ),
+          Divider(height: 20, color: lg.hairline),
+          _summaryLine(
+            'Tạm tính',
+            ((inv['subtotal'] as num?)?.toDouble() ?? 0).toVnd(),
+            lg,
+          ),
+          _summaryLine(
+            'Giảm giá',
+            '-${((inv['discountAmount'] as num?)?.toDouble() ?? 0).toVnd()}',
+            lg,
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Tổng cộng', style: LgText.title3(lg)),
+              Text(
+                ((inv['totalAmount'] as num?)?.toDouble() ?? 0).toVnd(),
+                style: LgText.title2(lg),
+              ),
+            ],
           ),
         ],
+      ),
+      footerBuilder: (ctx) => [
+        LgButton(
+          label: 'Đóng',
+          variant: LgButtonVariant.primary,
+          onPressed: () => Navigator.pop(ctx),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showMobileCartSheet(BuildContext context) async {
+    await showLgModal(
+      context: context,
+      title: 'Giỏ hàng hiện tại',
+      icon: Icons.shopping_cart_outlined,
+      maxWidth: 460,
+      builder: (ctx) => _CartPane(
+        discountCtrl: _discountCtrl,
+        inModal: true,
+        onCheckout: () {
+          Navigator.pop(ctx);
+          _submitCartAndPay(context);
+        },
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final lg = LgColors.of(context);
     final vm = context.watch<SalesViewModel>();
-    final filteredMedicines = vm.medicines
-        .where((m) =>
-            m.availableQuantity > 0 &&
-            (_searchText.isEmpty ||
-                m.medicineName
-                    .toLowerCase()
-                    .contains(_searchText.toLowerCase())))
-        .toList();
+    final pad = LgSpacing.pagePad(context);
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1400),
-        child: Column(
-          children: [
-            Material(
-              color: context.theme.appBarTheme.backgroundColor,
-              child: TabBar(
-                controller: _tabController,
-                tabs: const [
-                  Tab(text: 'Bán hàng (POS)'),
-                  Tab(text: 'Lịch sử đơn bán'),
-                ],
-              ),
-            ),
-            Expanded(
-              child: TabBarView(
-                controller: _tabController,
-                children: [
-                  vm.isLoading
-                      ? const LoadingWidget(
-                          message: 'Đang tải danh mục bán hàng...')
-                      : vm.errorMessage != null
-                          ? EmptyStateWidget(
-                              icon: Icons.cloud_off_rounded,
-                              title: 'Không kết nối được backend',
-                              subtitle: vm.errorMessage,
-                              action: ElevatedButton.icon(
-                                onPressed: vm.loadInitial,
-                                icon: const Icon(Icons.refresh_rounded),
-                                label: const Text('Thử lại'),
-                              ),
-                            )
-                          : context.isWide
-                          ? Row(
-                              children: [
-                                Expanded(
-                                  flex: 3,
-                                  child: _buildCatalogPane(filteredMedicines),
-                                ),
-                                const VerticalDivider(width: 1),
-                                Expanded(
-                                  flex: 2,
-                                  child: _buildCartPane(context, vm),
-                                ),
-                              ],
-                            )
-                          : Column(
-                              children: [
-                                Expanded(
-                                  child: _buildCatalogPane(filteredMedicines),
-                                ),
-                                _buildMobileCartBar(context, vm),
-                              ],
-                            ),
-                  vm.salesHistory.isEmpty
-                      ? const EmptyStateWidget(
-                          icon: Icons.receipt_outlined,
-                          title: 'Chưa có đơn bán nào',
-                        )
-                      : RefreshIndicator(
-                          onRefresh: vm.loadInitial,
-                          child: ListView.separated(
-                            padding: const EdgeInsets.all(16),
-                            itemCount: vm.salesHistory.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 10),
-                            itemBuilder: (context, index) {
-                              final s = vm.salesHistory[index];
-                              final isPaid = s.paymentStatus == 'PAID';
-                              final isCancelled = s.status == 'CANCELLED';
-                              final statusColor = isCancelled
-                                  ? AppColors.error
-                                  : isPaid
-                                      ? AppColors.success
-                                      : AppColors.warning;
-                              return Card(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              'Đơn #${s.id} • ${s.invoice?.invoiceNumber ?? ''}',
-                                              style: const TextStyle(
-                                                  fontWeight: FontWeight.bold),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          StatusBadge(
-                                            label: isCancelled
-                                                ? 'Đã hủy'
-                                                : isPaid
-                                                    ? 'Đã thanh toán'
-                                                    : 'Chờ thanh toán',
-                                            color: statusColor,
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        'Tổng: ${s.totalPrice.toVnd()} • ${s.createdAt.toDdMmYyyyHm()}',
-                                      ),
-                                      const SizedBox(height: 10),
-                                      Align(
-                                        alignment: Alignment.centerRight,
-                                        child: Wrap(
-                                          spacing: 8,
-                                          runSpacing: 8,
-                                          alignment: WrapAlignment.end,
-                                          children: [
-                                            TextButton.icon(
-                                              onPressed: () =>
-                                                  _showInvoiceDialog(
-                                                      context, s.id),
-                                              icon: const Icon(
-                                                  Icons.receipt_long_outlined,
-                                                  size: 18),
-                                              label: const Text('Hóa đơn'),
-                                            ),
-                                            if (!isPaid && !isCancelled) ...[
-                                              TextButton(
-                                                onPressed: () async {
-                                                  final err = await vm
-                                                      .cancelSale(s.id);
-                                                  if (context.mounted) {
-                                                    context.showSnack(
-                                                      err ??
-                                                          'Đã hủy đơn #${s.id}',
-                                                      isError: err != null,
-                                                    );
-                                                  }
-                                                },
-                                                child: const Text('Hủy đơn'),
-                                              ),
-                                              ElevatedButton(
-                                                onPressed: () =>
-                                                    _showPaymentDialog(
-                                                        context, s),
-                                                child: const Text('Thu tiền'),
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                ],
-              ),
-            ),
-          ],
+    if (vm.isLoading) {
+      return const LoadingWidget(message: 'Đang tải dữ liệu bán hàng...');
+    }
+
+    if (vm.errorMessage != null) {
+      return EmptyStateWidget(
+        icon: Icons.cloud_off_rounded,
+        title: 'Không tải được dữ liệu bán hàng',
+        subtitle: vm.errorMessage,
+        action: LgButton(
+          label: 'Thử lại',
+          icon: Icons.refresh_rounded,
+          onPressed: vm.loadInitial,
         ),
+      );
+    }
+
+    return Padding(
+      padding: EdgeInsets.all(pad),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              LgSegmentedControl<int>(
+                items: [
+                  (0, 'Bán hàng (POS)'),
+                  (1, 'Lịch sử đơn (${vm.totalSales})'),
+                ],
+                value: _tab,
+                onChanged: (v) => setState(() => _tab = v),
+              ),
+              LgButton(
+                label: 'Làm mới',
+                icon: Icons.refresh_rounded,
+                variant: LgButtonVariant.secondary,
+                onPressed: () =>
+                    _tab == 0 ? vm.loadInitial() : vm.loadHistory(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: _tab == 0
+                ? _buildPosTab(context, vm, lg)
+                : _buildHistoryTab(context, vm, lg),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildCatalogPane(List<MedicineStockSummaryModel> items) {
-    return Column(
+  Widget _buildPosTab(BuildContext context, SalesViewModel vm, LgColors lg) {
+    final filtered = vm.medicines
+        .where(
+          (m) =>
+              m.medicineName.toLowerCase().contains(_searchText.toLowerCase()),
+        )
+        .toList();
+    final isWide = MediaQuery.sizeOf(context).width >= 960;
+
+    final catalogPane = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: TextField(
-            controller: _searchCtrl,
-            decoration: const InputDecoration(
-              hintText: 'Tìm thuốc để bán...',
-              prefixIcon: Icon(Icons.search_rounded),
-            ),
-            onChanged: (v) => setState(() => _searchText = v),
-          ),
+        CustomTextField(
+          controller: _searchCtrl,
+          label: 'Tìm kiếm thuốc',
+          hint: 'Nhập tên thuốc cần bán...',
+          prefixIcon: Icons.search_rounded,
+          onChanged: (v) => setState(() => _searchText = v),
         ),
+        const SizedBox(height: 12),
         Expanded(
-          child: items.isEmpty
+          child: filtered.isEmpty
               ? const EmptyStateWidget(
-                  icon: Icons.medication_outlined,
-                  title: 'Không có thuốc khả dụng',
+                  icon: Icons.search_off_rounded,
+                  title: 'Không tìm thấy thuốc phù hợp',
                 )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  itemCount: items.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) {
-                    final m = items[index];
-                    return Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+              : LgCard(
+                  padded: false,
+                  child: ListView.separated(
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, _) =>
+                        Divider(height: 1, color: lg.hairline),
+                    itemBuilder: (ctx, i) {
+                      final m = filtered[i];
+                      final available = m.availableQuantity > 0;
+                      return InkWell(
+                        onTap: available
+                            ? () => _pickBatchAndAdd(context, m)
+                            : null,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      m.medicineName,
+                                      style: LgText.headline(lg),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'ĐVT: ${m.baseUnit} • Khả dụng: ${m.availableQuantity}',
+                                      style: LgText.subhead(lg),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   Text(
-                                    m.medicineName,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w600),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
+                                    (m.salePrice > 0 ? m.salePrice : 5000)
+                                        .toVnd(),
+                                    style: LgText.tabular(
+                                      lg,
+                                      weight: FontWeight.w600,
+                                    ),
                                   ),
                                   const SizedBox(height: 4),
-                                  Text(
-                                    'Khả dụng: ${m.availableQuantity} ${m.baseUnit} • ${m.salePrice.toVnd()}',
-                                    style: context.textTheme.bodySmall,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                  LgBadge(
+                                    label: available ? 'Còn hàng' : 'Hết hàng',
+                                    tone: available
+                                        ? LgTone.success
+                                        : LgTone.danger,
                                   ),
                                 ],
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            FilledButton.tonalIcon(
-                              onPressed: () => _pickBatchAndAdd(context, m),
-                              icon: const Icon(Icons.add_shopping_cart_rounded,
-                                  size: 18),
-                              label: const Text('Chọn'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCartPane(BuildContext context, SalesViewModel vm) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.shopping_cart_outlined,
-                  color: AppColors.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Giỏ hàng (${vm.cart.length})',
-                  style: context.textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-              ),
-              if (vm.cart.isNotEmpty)
-                TextButton(
-                  onPressed: vm.clearCart,
-                  child: const Text('Xóa hết'),
-                ),
-            ],
-          ),
-          const Divider(),
-          Expanded(
-            child: vm.cart.isEmpty
-                ? const EmptyStateWidget(
-                    icon: Icons.shopping_bag_outlined,
-                    title: 'Chưa chọn thuốc nào',
-                  )
-                : ListView.separated(
-                    itemCount: vm.cart.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (_, index) {
-                      final item = vm.cart[index];
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    item.medicine.medicineName,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w600),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'Lô ${item.batch.batchNumber} • ${item.quantity} ${item.unitName} x ${item.unitPrice.toVnd()}',
-                                    style: context.textTheme.bodySmall,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              item.lineTotal.toVnd(),
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline, size: 18),
-                              onPressed: () => vm.removeFromCart(index),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       );
                     },
                   ),
+                ),
+        ),
+      ],
+    );
+
+    if (isWide) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(flex: 3, child: catalogPane),
+          const SizedBox(width: 16),
+          SizedBox(
+            width: 360,
+            child: LgCard(
+              padded: false,
+              child: _CartPane(
+                discountCtrl: _discountCtrl,
+                onCheckout: () => _submitCartAndPay(context),
+              ),
+            ),
           ),
-          const Divider(),
-          _InvoiceRow(label: 'Tạm tính', value: vm.subtotal.toVnd()),
-          _InvoiceRow(
-            label: 'Tổng thanh toán',
-            value: vm.total.toVnd(),
-            bold: true,
-          ),
+        ],
+      );
+    }
+
+    return Column(
+      children: [
+        Expanded(child: catalogPane),
+        if (vm.cart.isNotEmpty) ...[
           const SizedBox(height: 12),
-          CustomButton(
-            label: 'Tạo phiếu & Thanh toán',
-            icon: Icons.point_of_sale_rounded,
-            isLoading: vm.isSubmitting,
-            onPressed: vm.cart.isEmpty ? null : () => _checkout(context),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMobileCartBar(BuildContext context, SalesViewModel vm) {
-    if (vm.cart.isEmpty) return const SizedBox.shrink();
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: context.theme.cardTheme.color,
-        border: Border(top: BorderSide(color: context.theme.dividerColor)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+          LgCard(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
               children: [
-                Text('${vm.cart.length} sản phẩm trong giỏ'),
-                Text(
-                  vm.total.toVnd(),
-                  style: context.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.primary,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${vm.cart.length} dòng sản phẩm',
+                        style: LgText.subhead(lg),
+                      ),
+                      Text(vm.total.toVnd(), style: LgText.title2(lg)),
+                    ],
                   ),
+                ),
+                LgButton(
+                  label: 'Mở giỏ hàng',
+                  icon: Icons.shopping_cart_outlined,
+                  variant: LgButtonVariant.accent,
+                  onPressed: () => _showMobileCartSheet(context),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          ElevatedButton(
-            onPressed: () {
-              showModalBottomSheet(
-                context: context,
-                isScrollControlled: true,
-                useSafeArea: true,
-                builder: (sheetCtx) => Consumer<SalesViewModel>(
-                  builder: (ctx, sheetVm, _) => SizedBox(
-                    height: MediaQuery.sizeOf(ctx).height * 0.72,
-                    child: _buildCartPane(ctx, sheetVm),
-                  ),
-                ),
-              );
-            },
-            child: const Text('Xem giỏ & Thu tiền'),
-          ),
         ],
-      ),
-    );
-  }
-}
-
-class _InvoiceRow extends StatelessWidget {
-  final String label;
-  final String value;
-  final bool bold;
-
-  const _InvoiceRow({
-    required this.label,
-    required this.value,
-    this.bold = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final style = bold
-        ? context.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-            color: AppColors.primary,
-          )
-        : context.textTheme.bodyMedium;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: style),
-          Text(value, style: style),
-        ],
-      ),
-    );
-  }
-}
-
-class _PaymentDialog extends StatefulWidget {
-  final SaleModel sale;
-  final VoidCallback onPaid;
-  final ValueChanged<String> onError;
-
-  const _PaymentDialog({
-    required this.sale,
-    required this.onPaid,
-    required this.onError,
-  });
-
-  @override
-  State<_PaymentDialog> createState() => _PaymentDialogState();
-}
-
-class _PaymentDialogState extends State<_PaymentDialog> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _cashCtrl;
-  String _method = 'CASH'; // CASH | PAYOS_QR
-  bool _isSubmitting = false;
-  bool _isCreatingQr = false;
-  bool _isCheckingQr = false;
-  String? _qrError;
-  Map<String, dynamic>? _payosData;
-  Timer? _pollTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    _cashCtrl = TextEditingController(
-      text: widget.sale.totalPrice.toInt().toString(),
-    );
-  }
-
-  @override
-  void dispose() {
-    _pollTimer?.cancel();
-    _cashCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _initPayosQr() async {
-    if (_isCreatingQr || _payosData != null) return;
-    setState(() {
-      _isCreatingQr = true;
-      _qrError = null;
-    });
-    try {
-      final res = await context.read<SalesViewModel>().createPayosPayment(
-            saleId: widget.sale.id,
-            amount: widget.sale.totalPrice,
-          );
-      if (!mounted) return;
-      final payos = res['payos'] as Map<String, dynamic>?;
-      if (payos == null || payos['qrCode'] == null) {
-        setState(() {
-          _qrError = 'Không nhận được mã QR từ payOS.';
-        });
-        return;
-      }
-      setState(() {
-        _payosData = payos;
-      });
-      _startPolling();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _qrError = 'Không thể tạo mã QR payOS: $e';
-      });
-    } finally {
-      if (mounted) {
-        setState(() => _isCreatingQr = false);
-      }
-    }
-  }
-
-  void _startPolling() {
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(
-      const Duration(seconds: 3),
-      (_) => _checkQrStatus(silent: true),
-    );
-  }
-
-  Future<void> _checkQrStatus({bool silent = false}) async {
-    final orderCode = (_payosData?['orderCode'] as num?)?.toInt();
-    if (orderCode == null || _isCheckingQr) return;
-
-    if (!silent) {
-      setState(() => _isCheckingQr = true);
-    } else {
-      _isCheckingQr = true;
-    }
-
-    try {
-      final res = await context.read<SalesViewModel>().checkPayosPaymentStatus(
-            saleId: widget.sale.id,
-            orderCode: orderCode,
-          );
-      if (!mounted) return;
-
-      final payment = res['payment'] as Map<String, dynamic>?;
-      final status = payment?['paymentStatus'] as String?;
-
-      if (status == 'PAID') {
-        _pollTimer?.cancel();
-        Navigator.pop(context, true);
-        widget.onPaid();
-        return;
-      }
-
-      if (status == 'FAILED') {
-        _pollTimer?.cancel();
-        setState(() {
-          _payosData = null;
-          _qrError = 'Mã QR đã hết hạn hoặc bị hủy. Vui lòng tạo lại.';
-        });
-        return;
-      }
-
-      if (!silent) {
-        context.showSnack('Giao dịch đang chờ thanh toán...');
-      }
-    } catch (e) {
-      if (!silent && mounted) {
-        context.showSnack('Lỗi kiểm tra thanh toán: $e', isError: true);
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isCheckingQr = false);
-      } else {
-        _isCheckingQr = false;
-      }
-    }
-  }
-
-  Future<void> _cancelQr() async {
-    final orderCode = (_payosData?['orderCode'] as num?)?.toInt();
-    _pollTimer?.cancel();
-    if (orderCode != null) {
-      try {
-        await context.read<SalesViewModel>().cancelPayosPayment(
-              saleId: widget.sale.id,
-              orderCode: orderCode,
-              reason: 'Người dùng hủy tại quầy',
-            );
-      } catch (_) {}
-    }
-    if (!mounted) return;
-    setState(() {
-      _payosData = null;
-      _qrError = null;
-    });
-  }
-
-  Future<void> _submitCash() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() => _isSubmitting = true);
-    final err = await context.read<SalesViewModel>().paySale(
-          saleId: widget.sale.id,
-          method: 'CASH',
-          amount: widget.sale.totalPrice,
-          cashReceived: double.parse(_cashCtrl.text.trim()),
-        );
-    if (!mounted) return;
-    Navigator.pop(context, err == null);
-    if (err != null) {
-      widget.onError(err);
-    } else {
-      widget.onPaid();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cashVal = double.tryParse(_cashCtrl.text.trim()) ?? 0;
-    final change = (cashVal - widget.sale.totalPrice).clamp(0, double.infinity);
-    final dialogWidth =
-        (MediaQuery.sizeOf(context).width - 80).clamp(240.0, 420.0);
-
-    return AlertDialog(
-      title: Text('Thanh toán phiếu #${widget.sale.id}'),
-      content: Form(
-        key: _formKey,
-        child: SizedBox(
-          width: dialogWidth,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Tổng cần thu: ${widget.sale.totalPrice.toVnd()}',
-                  style: context.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.primary,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ChoiceChip(
-                      avatar: const Icon(Icons.payments_outlined, size: 18),
-                      label: const Text('Tiền mặt'),
-                      selected: _method == 'CASH',
-                      onSelected: (_) {
-                        _pollTimer?.cancel();
-                        setState(() => _method = 'CASH');
-                      },
-                    ),
-                    ChoiceChip(
-                      avatar: const Icon(Icons.qr_code_2_rounded, size: 18),
-                      label: const Text('QR Online (payOS)'),
-                      selected: _method == 'PAYOS_QR',
-                      onSelected: (_) {
-                        setState(() => _method = 'PAYOS_QR');
-                        _initPayosQr();
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                if (_method == 'CASH') ...[
-                  CustomTextField(
-                    controller: _cashCtrl,
-                    label: 'Tiền khách đưa (₫)',
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setState(() {}),
-                    validator: (v) {
-                      final val = double.tryParse(v?.trim() ?? '');
-                      if (val == null || val < widget.sale.totalPrice) {
-                        return 'Phải >= ${widget.sale.totalPrice.toVnd()}';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Tiền thối lại: ${change.toVnd()}',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ] else ...[
-                  _buildQrSection(context),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _isSubmitting
-              ? null
-              : () {
-                  _pollTimer?.cancel();
-                  Navigator.pop(context, false);
-                },
-          child: const Text('Để sau'),
-        ),
-        if (_method == 'CASH')
-          ElevatedButton(
-            onPressed: _isSubmitting ? null : _submitCash,
-            child: _isSubmitting
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Xác nhận thu tiền'),
-          )
-        else if (_payosData != null)
-          ElevatedButton.icon(
-            onPressed: _isCheckingQr ? null : () => _checkQrStatus(),
-            icon: _isCheckingQr
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.sync_rounded, size: 18),
-            label: const Text('Kiểm tra thanh toán'),
-          ),
       ],
     );
   }
 
-  Widget _buildQrSection(BuildContext context) {
-    if (_isCreatingQr) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 32),
-        child: Center(
-          child: Column(
+  Widget _buildHistoryTab(
+    BuildContext context,
+    SalesViewModel vm,
+    LgColors lg,
+  ) {
+    final start = vm.totalSales == 0 ? 0 : vm.offset + 1;
+    final end = (vm.offset + vm.salesHistory.length).clamp(0, vm.totalSales);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LgCard(
+          padding: const EdgeInsets.all(14),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 12),
-              Text('Đang tạo mã QR payOS...'),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (_qrError != null) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppColors.error.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _qrError!,
-              style: const TextStyle(color: AppColors.error),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: _initPayosQr,
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('Thử tạo lại mã QR'),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (_payosData == null) {
-      return Center(
-        child: ElevatedButton.icon(
-          onPressed: _initPayosQr,
-          icon: const Icon(Icons.qr_code_2_rounded),
-          label: const Text('Tạo mã QR thanh toán'),
-        ),
-      );
-    }
-
-    final qrString = _payosData!['qrCode'] as String;
-    final orderCode = _payosData!['orderCode'];
-    final accountName = _payosData!['accountName'] as String?;
-    final accountNumber = _payosData!['accountNumber'] as String?;
-    final description = _payosData!['description'] as String?;
-
-    final qrSize = (MediaQuery.sizeOf(context).width * 0.55).clamp(160.0, 220.0);
-
-    return Center(
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.shade300),
-            ),
-            child: QrImageView(
-              data: qrString,
-              version: QrVersions.auto,
-              size: qrSize,
-              backgroundColor: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  'Quét mã QR để thanh toán (tự động kiểm tra)',
-                  textAlign: TextAlign.center,
-                  style: context.textTheme.bodySmall?.copyWith(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.w600,
+              SizedBox(
+                width: 170,
+                child: DropdownButtonFormField<String>(
+                  initialValue: vm.statusFilter ?? '',
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Trạng thái đơn'),
+                  items: const [
+                    DropdownMenuItem(value: '', child: Text('Tất cả')),
+                    DropdownMenuItem(value: 'PENDING', child: Text('Chờ xử lý')),
+                    DropdownMenuItem(value: 'COMPLETED', child: Text('Hoàn tất')),
+                    DropdownMenuItem(value: 'CANCELLED', child: Text('Đã hủy')),
+                  ],
+                  onChanged: (v) => vm.setFilters(
+                    status: v,
+                    clearStatus: v == null || v.isEmpty,
                   ),
                 ),
               ),
+              SizedBox(
+                width: 185,
+                child: DropdownButtonFormField<String>(
+                  initialValue: vm.paymentStatusFilter ?? '',
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Thanh toán'),
+                  items: const [
+                    DropdownMenuItem(value: '', child: Text('Tất cả')),
+                    DropdownMenuItem(value: 'PENDING', child: Text('Chờ thu')),
+                    DropdownMenuItem(value: 'PARTIAL', child: Text('Một phần')),
+                    DropdownMenuItem(value: 'PAID', child: Text('Đã thanh toán')),
+                    DropdownMenuItem(value: 'REFUNDED', child: Text('Hoàn tiền')),
+                  ],
+                  onChanged: (v) => vm.setFilters(
+                    paymentStatus: v,
+                    clearPaymentStatus: v == null || v.isEmpty,
+                  ),
+                ),
+              ),
+              LgButton(
+                label: vm.fromDate == null
+                    ? 'Lọc ngày'
+                    : '${vm.fromDate!.toDdMmYyyy()} - ${vm.toDate?.toDdMmYyyy() ?? '...'}',
+                icon: Icons.date_range_outlined,
+                variant: LgButtonVariant.secondary,
+                onPressed: () async {
+                  final picked = await showDateRangePicker(
+                    context: context,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime.now().add(const Duration(days: 1)),
+                  );
+                  if (picked != null) {
+                    vm.setFilters(fromDate: picked.start, toDate: picked.end);
+                  }
+                },
+              ),
+              if (vm.fromDate != null ||
+                  vm.statusFilter != null ||
+                  vm.paymentStatusFilter != null)
+                LgButton(
+                  label: 'Xóa lọc',
+                  variant: LgButtonVariant.ghost,
+                  onPressed: () => vm.setFilters(
+                    clearStatus: true,
+                    clearPaymentStatus: true,
+                    clearDates: true,
+                  ),
+                ),
             ],
           ),
-          const SizedBox(height: 10),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: Colors.grey.shade100,
-              borderRadius: BorderRadius.circular(8),
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: vm.isHistoryLoading
+              ? const LoadingWidget()
+              : LgCard(
+                  padded: false,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: LgDataTable<SaleModel>(
+                            minWidth: 760,
+                            rows: vm.salesHistory,
+                            emptyWidget: const Padding(
+                              padding: EdgeInsets.all(32),
+                              child: EmptyStateWidget(
+                                icon: Icons.receipt_long_outlined,
+                                title: 'Chưa có đơn bán phù hợp',
+                              ),
+                            ),
+                            columns: [
+                              LgTableColumn(
+                                header: 'Mã Đơn',
+                                width: 88,
+                                cell: (_, s) => Text(
+                                  '#${s.id}',
+                                  style: LgText.tabular(lg,
+                                      weight: FontWeight.w600),
+                                ),
+                              ),
+                              LgTableColumn(
+                                header: 'Ngày Tạo',
+                                flex: 2,
+                                cell: (_, s) => Text(
+                                  s.createdAt.toDateTimeShort(),
+                                  style: LgText.callout(lg),
+                                ),
+                              ),
+                              LgTableColumn(
+                                header: 'Trạng Thái',
+                                width: 125,
+                                cell: (_, s) => LgBadge(
+                                  label: s.status == 'COMPLETED'
+                                      ? 'Hoàn tất'
+                                      : s.status == 'CANCELLED'
+                                          ? 'Đã hủy'
+                                          : 'Chờ xử lý',
+                                  tone: s.status == 'COMPLETED'
+                                      ? LgTone.success
+                                      : s.status == 'CANCELLED'
+                                          ? LgTone.danger
+                                          : LgTone.warning,
+                                ),
+                              ),
+                              LgTableColumn(
+                                header: 'Thanh Toán',
+                                width: 130,
+                                cell: (_, s) => LgBadge(
+                                  label: s.paymentStatus == 'PAID'
+                                      ? 'Đã trả'
+                                      : s.paymentStatus == 'REFUNDED'
+                                          ? 'Hoàn tiền'
+                                          : 'Chưa trả',
+                                  tone: s.paymentStatus == 'PAID'
+                                      ? LgTone.success
+                                      : LgTone.neutral,
+                                ),
+                              ),
+                              LgTableColumn(
+                                header: 'Tổng Tiền',
+                                width: 130,
+                                align: TextAlign.end,
+                                cell: (_, s) => Text(
+                                  s.totalPrice.toVnd(),
+                                  style: LgText.tabular(lg,
+                                      weight: FontWeight.w600),
+                                ),
+                              ),
+                              LgTableColumn(
+                                header: 'Thao Tác',
+                                width: 210,
+                                align: TextAlign.end,
+                                cell: (_, s) => Wrap(
+                                  spacing: 4,
+                                  alignment: WrapAlignment.end,
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'Chi tiết & thanh toán',
+                                      icon: Icon(Icons.visibility_outlined,
+                                          size: 17, color: lg.ink2),
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () =>
+                                          _showSaleDetailModal(context, s.id),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Hóa đơn',
+                                      icon: Icon(Icons.receipt_outlined,
+                                          size: 17, color: lg.ink2),
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () =>
+                                          _showInvoiceModal(context, s.id),
+                                    ),
+                                    if (s.status == 'PENDING' &&
+                                        s.paymentStatus != 'PAID') ...[
+                                      LgButton(
+                                        label: 'Thu tiền',
+                                        size: LgButtonSize.xs,
+                                        variant: LgButtonVariant.accent,
+                                        onPressed: () =>
+                                            _showPaymentModal(context, s),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Hủy đơn',
+                                        icon: Icon(Icons.cancel_outlined,
+                                            size: 17, color: lg.dangerText),
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () async {
+                                          final ok = await showLgConfirmDialog(
+                                            context: context,
+                                            title: 'Hủy đơn bán #${s.id}',
+                                            message:
+                                                'Bạn có chắc muốn hủy đơn chưa thanh toán này?',
+                                            confirmLabel: 'Hủy đơn',
+                                            destructive: true,
+                                          );
+                                          if (!ok || !context.mounted) return;
+                                          final err = await vm.cancelSale(s.id);
+                                          if (context.mounted) {
+                                            context.showSnack(
+                                              err ?? 'Đã hủy đơn #${s.id}',
+                                              isError: err != null,
+                                            );
+                                          }
+                                        },
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Divider(height: 1, color: lg.hairline),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Hiển thị $start–$end / ${vm.totalSales} đơn',
+                                style: LgText.subhead(lg),
+                              ),
+                            ),
+                            LgButton(
+                              label: 'Trước',
+                              size: LgButtonSize.xs,
+                              variant: LgButtonVariant.secondary,
+                              onPressed: vm.hasPrevPage ? vm.prevPage : null,
+                            ),
+                            const SizedBox(width: 8),
+                            LgButton(
+                              label: 'Sau',
+                              size: LgButtonSize.xs,
+                              variant: LgButtonVariant.secondary,
+                              onPressed: vm.hasNextPage ? vm.nextPage : null,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CartPane extends StatelessWidget {
+  final TextEditingController discountCtrl;
+  final VoidCallback onCheckout;
+  final bool inModal;
+
+  const _CartPane({
+    required this.discountCtrl,
+    required this.onCheckout,
+    this.inModal = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lg = LgColors.of(context);
+    final vm = context.watch<SalesViewModel>();
+
+    final itemsList = vm.cart.isEmpty
+        ? Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'Chọn thuốc ở danh sách bên trái để thêm vào giỏ hàng.',
+              textAlign: TextAlign.center,
+              style: LgText.callout(lg),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          )
+        : ListView.separated(
+            shrinkWrap: inModal,
+            itemCount: vm.cart.length,
+            separatorBuilder: (_, _) => Divider(height: 1, color: lg.hairline),
+            itemBuilder: (_, i) {
+              final item = vm.cart[i];
+              return Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            item.medicine.medicineName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: LgText.headline(lg),
+                          ),
+                        ),
+                        IconButton(
+                          icon: Icon(Icons.close_rounded,
+                              size: 16, color: lg.ink3),
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 24,
+                            height: 24,
+                          ),
+                          onPressed: () => vm.removeFromCart(i),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      'Lô ${item.batch.batchNumber} • ${item.unitPrice.toVnd()}/${item.unitName}',
+                      style: LgText.caption(lg),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        _QtyStepper(
+                          quantity: item.quantity,
+                          onChanged: (q) {
+                            final err = vm.updateCartQuantity(i, q);
+                            if (err != null) {
+                              context.showSnack(err, isError: true);
+                            }
+                          },
+                        ),
+                        const Spacer(),
+                        Text(
+                          item.lineTotal.toVnd(),
+                          style: LgText.tabular(lg, weight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+
+    return Column(
+      mainAxisSize: inModal ? MainAxisSize.min : MainAxisSize.max,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!inModal) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
+            child: Row(
               children: [
-                if (accountName != null) Text('Chủ TK: $accountName'),
-                if (accountNumber != null) Text('Số TK: $accountNumber'),
-                if (description != null) Text('Nội dung: $description'),
-                Text('Mã giao dịch: $orderCode'),
+                Expanded(
+                  child: Text(
+                    'Giỏ hàng (${vm.cart.length})',
+                    style: LgText.title3(lg),
+                  ),
+                ),
+                if (vm.cart.isNotEmpty)
+                  LgButton(
+                    label: 'Xóa hết',
+                    variant: LgButtonVariant.dangerGhost,
+                    size: LgButtonSize.xs,
+                    onPressed: () {
+                      vm.clearCart();
+                      discountCtrl.clear();
+                    },
+                  ),
               ],
             ),
           ),
-          const SizedBox(height: 8),
-          TextButton.icon(
-            onPressed: _cancelQr,
-            icon: const Icon(Icons.close_rounded, size: 16),
-            label: const Text('Hủy mã QR này'),
+          Divider(height: 1, color: lg.hairline),
+        ],
+        if (inModal) itemsList else Expanded(child: itemsList),
+        Divider(height: 1, color: lg.hairline),
+        Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              CustomTextField(
+                controller: discountCtrl,
+                label: 'Giảm giá (đ)',
+                hint: '0',
+                keyboardType: TextInputType.number,
+                onChanged: (v) {
+                  vm.setDiscount(double.tryParse(v.trim()) ?? 0);
+                },
+              ),
+              const SizedBox(height: 12),
+              _summaryLine('Tạm tính', vm.subtotal.toVnd(), lg),
+              _summaryLine('Giảm giá', '-${vm.discountAmount.toVnd()}', lg),
+              Divider(height: 14, color: lg.hairline),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Tổng thanh toán', style: LgText.title3(lg)),
+                  Text(vm.total.toVnd(), style: LgText.title2(lg)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              LgButton(
+                label: 'Tạo đơn & Thanh toán',
+                icon: Icons.check_rounded,
+                variant: LgButtonVariant.accent,
+                size: LgButtonSize.lg,
+                fullWidth: true,
+                loading: vm.isSubmitting,
+                onPressed: vm.cart.isEmpty ? null : onCheckout,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _QtyStepper extends StatelessWidget {
+  final int quantity;
+  final ValueChanged<int> onChanged;
+
+  const _QtyStepper({required this.quantity, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final lg = LgColors.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: lg.surface2,
+        borderRadius: LgRadius.controlAll,
+        border: Border.all(color: lg.hairlineStrong),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: () => onChanged(quantity - 1),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(Icons.remove_rounded, size: 14, color: lg.ink2),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text(
+              '$quantity',
+              style: LgText.tabular(lg, fontSize: 13, weight: FontWeight.w600),
+            ),
+          ),
+          InkWell(
+            onTap: () => onChanged(quantity + 1),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Icon(Icons.add_rounded, size: 14, color: lg.ink2),
+            ),
           ),
         ],
       ),
     );
   }
+}
+
+Widget _summaryLine(String label, String value, LgColors lg) {
+  return Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: LgText.callout(lg)),
+        Text(value, style: LgText.tabular(lg, fontSize: 13, color: lg.ink2)),
+      ],
+    ),
+  );
 }

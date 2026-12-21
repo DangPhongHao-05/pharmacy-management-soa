@@ -108,7 +108,9 @@ class _PharmacyAppState extends State<PharmacyApp> {
           create: (_) => EmployeesViewModel(_authRepository),
         ),
         ChangeNotifierProvider(
-          create: (_) => ProfileViewModel(ProfileRepository()),
+          create: (_) => ProfileViewModel(
+            ProfileRepository(widget.storageService),
+          ),
         ),
         ChangeNotifierProvider(
           create: (_) => NotificationViewModel(

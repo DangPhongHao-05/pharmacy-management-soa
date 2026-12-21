@@ -11,15 +11,16 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final storage = await StorageService.init();
 
-    tester.view.physicalSize = const Size(360, 780);
+    tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(PharmacyApp(storageService: storage));
     await tester.pumpAndSettle();
 
-    expect(find.text('Nhà Thuốc SOA'), findsOneWidget);
-    expect(find.text('Đăng nhập'), findsOneWidget);
+    expect(find.text('PharmaSOA'), findsOneWidget);
+    expect(find.text('Đăng nhập'), findsWidgets);
+    expect(find.text('Đăng ký tài khoản'), findsOneWidget);
 
     final toggleBtn = find.byIcon(Icons.dark_mode_outlined);
     expect(toggleBtn, findsOneWidget);
@@ -28,7 +29,7 @@ void main() {
     expect(find.byIcon(Icons.light_mode_outlined), findsOneWidget);
   });
 
-  testWidgets('PharmacyApp renders HomeView on mobile and web when signed in',
+  testWidgets('PharmacyApp renders LgAppShell on mobile and desktop when signed in',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({
       'access_token': 'test-token',
@@ -36,21 +37,27 @@ void main() {
         'id': 1,
         'username': 'admin',
         'fullName': 'Admin',
-        'role': 'Admin',
+        'role': 'MANAGER',
+        'status': 'ACTIVE',
       }),
     });
     final storage = await StorageService.init();
 
-    tester.view.physicalSize = const Size(360, 780);
+    tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(PharmacyApp(storageService: storage));
-    await tester.pumpAndSettle();
-    expect(find.text('Tổng quan nhà thuốc'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Tổng quan'), findsWidgets);
 
     tester.view.physicalSize = const Size(1280, 800);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('web_sidebar')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('PharmaSOA'), findsOneWidget);
+    expect(find.text('Bán hàng (POS)'), findsOneWidget);
+    expect(find.text('Kho & Danh mục thuốc'), findsOneWidget);
+    expect(find.text('Nhà cung cấp'), findsOneWidget);
+    expect(find.text('Nhân viên'), findsOneWidget);
+    expect(find.text('Thống kê & Báo cáo'), findsOneWidget);
   });
 }
