@@ -121,6 +121,11 @@ export async function listStocks({ keyword } = {}) {
   return Array.isArray(payload) ? payload : [];
 }
 
+export async function listMedicines() {
+  const payload = await request('/api/core/medicines');
+  return Array.isArray(payload) ? payload : [];
+}
+
 // 3. Hàm gọi gRPC cho nghiệp vụ trừ tồn kho
 function callDeductStockGrpc(grpcRequest, timeoutMs) {
   return new Promise((resolve, reject) => {

@@ -146,6 +146,8 @@ export interface SaleDetail {
   quantityBase: number;
   unitPrice: number;
   lineTotal: number;
+  unitCost?: number;
+  totalCost?: number;
 }
 
 export interface PaymentRecord {
@@ -321,6 +323,228 @@ export interface InventoryReport {
   lowStockCount: number;
   expiringBatches: ExpiryAlertBatch[];
   lowStockItems: LowStockAlert[];
+}
+
+export interface HourlyPoint {
+  hour: number;
+  label: string;
+  orders: number;
+  revenue: number;
+}
+
+export interface PaymentBreakdownItem {
+  method: string;
+  label: string;
+  transactions: number;
+  amount: number;
+  sharePct: number;
+}
+
+export interface CategoryRevenueItem {
+  categoryName: string;
+  quantityBase: number;
+  revenue: number;
+  sharePct: number;
+}
+
+export interface StaffPerformanceItem {
+  userId: number;
+  orders: number;
+  cancelledOrders: number;
+  totalDiscount: number;
+  netRevenue: number;
+  averageOrderValue: number;
+  isAnomaly: boolean;
+  anomalyReasons: string[];
+}
+
+export interface SalesAnalytics {
+  fromDate: string;
+  toDate: string;
+  periodDays: number;
+  grossRevenue: number;
+  totalDiscount: number;
+  netRevenue: number;
+  previousNetRevenue: number;
+  revenueGrowthPct: number | null;
+  completedOrders: number;
+  pendingOrders: number;
+  cancelledOrders: number;
+  averageOrderValue: number;
+  unpaidOrdersCount: number;
+  unpaidAmount: number;
+  loyaltyOrdersCount: number;
+  loyaltyOrderRatePct: number;
+  hourlyDistribution: HourlyPoint[];
+  paymentBreakdown: PaymentBreakdownItem[];
+  categoryBreakdown: CategoryRevenueItem[];
+  topMedicines: TopMedicine[];
+  staffPerformance: StaffPerformanceItem[];
+}
+
+export interface ExpiryTierCounts {
+  expired: number;
+  days1To30: number;
+  days31To60: number;
+  days61To90: number;
+}
+
+export interface ReorderSuggestionItem {
+  medicineId: number;
+  medicineName: string;
+  baseUnit: string;
+  availableQuantity: number;
+  avgDailySold: number;
+  daysOfStockLeft: number | null;
+  status: "CRITICAL" | "WARN" | "OK" | string;
+}
+
+export interface SlowMovingItem {
+  medicineId: number;
+  medicineName: string;
+  baseUnit: string;
+  availableQuantity: number;
+  soldInWindow: number;
+}
+
+export interface MovementSummary {
+  recallEvents: number;
+  recallQuantity: number;
+  adjustEvents: number;
+  adjustNetQuantity: number;
+  recallLossValue?: number;
+}
+
+export interface TieredExpiryBatch extends ExpiryAlertBatch {
+  tier?: "EXPIRED" | "D1_30" | "D31_60" | "D61_90" | string;
+  unitCost?: number;
+  stockValue?: number;
+}
+
+export interface InventoryAnalytics {
+  totalMedicines: number;
+  outOfStockCount: number;
+  lowStockCount: number;
+  expiringSoonCount: number;
+  totalInventoryValue?: number;
+  availableInventoryValue?: number;
+  expiringInventoryValue?: number;
+  expiredInventoryValue?: number;
+  expiryBuckets: ExpiryTierCounts;
+  expiringBatches: TieredExpiryBatch[];
+  lowStockItems: LowStockAlert[];
+  reorderSuggestions: ReorderSuggestionItem[];
+  slowMovingMedicines: SlowMovingItem[];
+  movementSummary: MovementSummary;
+}
+
+export interface SupplierBreakdownItem {
+  supplierId: number;
+  supplierName: string;
+  receiptCount: number;
+  totalAmount: number;
+  sharePct: number;
+}
+
+export interface ImportPriceChangeItem {
+  medicineId: number;
+  medicineName: string;
+  previousPrice: number;
+  latestPrice: number;
+  changePct: number;
+  latestDate: string;
+}
+
+export interface ProcurementAnalytics {
+  fromDate: string;
+  toDate: string;
+  totalImportValue: number;
+  confirmedReceipts: number;
+  pendingReceipts: number;
+  supplierBreakdown: SupplierBreakdownItem[];
+  priceChanges: ImportPriceChangeItem[];
+}
+
+export interface LoyaltyTopCustomerItem {
+  id: string;
+  phone: string;
+  fullName?: string | null;
+  zaloLinked: boolean;
+  totalPoints: number;
+}
+
+export interface LoyaltyAnalytics {
+  totalCustomers: number;
+  zaloLinkedCount: number;
+  zaloLinkedRatePct: number;
+  totalActivePoints: number;
+  topCustomers: LoyaltyTopCustomerItem[];
+}
+
+export interface ProfitSeriesPoint {
+  label: string;
+  revenue: number;
+  cogs: number;
+  grossProfit: number;
+  importCost: number;
+  netCashFlow: number;
+}
+
+export interface MedicineProfitItem {
+  medicineId: number;
+  medicineName: string;
+  soldQuantityBase: number;
+  revenue: number;
+  cogs: number;
+  grossProfit: number;
+  grossMarginPct: number;
+}
+
+export interface CategoryProfitItem {
+  categoryName: string;
+  revenue: number;
+  cogs: number;
+  grossProfit: number;
+  grossMarginPct: number;
+}
+
+export interface BelowCostSaleItem {
+  saleId: number;
+  medicineId: number;
+  medicineName: string;
+  unitName?: string | null;
+  effectiveUnitPrice: number;
+  unitCost: number;
+  quantityBase: number;
+  lossAmount: number;
+  createdAt?: string | null;
+}
+
+export interface ProfitAnalytics {
+  fromDate: string;
+  toDate: string;
+  periodDays: number;
+  netRevenue: number;
+  cogs: number;
+  grossProfit: number;
+  grossMarginPct: number;
+  previousGrossProfit: number;
+  grossProfitGrowthPct: number | null;
+  inventoryValue: number;
+  availableInventoryValue: number;
+  expiringInventoryValue: number;
+  expiredInventoryValue: number;
+  recallLossValue: number;
+  profitAfterRecallLoss: number;
+  paidRevenue: number;
+  totalImportSpend: number;
+  netCashFlow: number;
+  estimatedCostLinesCount: number;
+  dailySeries: ProfitSeriesPoint[];
+  topProfitMedicines: MedicineProfitItem[];
+  topMarginMedicines: MedicineProfitItem[];
+  categoryProfit: CategoryProfitItem[];
+  belowCostItems: BelowCostSaleItem[];
 }
 
 export interface UserAdminRecord {

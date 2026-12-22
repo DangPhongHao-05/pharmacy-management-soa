@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SegmentedControl, UICard, useToast } from "@/components/lg";
 import {
   Badge,
@@ -19,6 +19,7 @@ import { coreApi } from "../api/coreApi";
 import type {
   ImportReceipt,
   MedicineCatalog,
+  MedicineUnit,
   Supplier,
 } from "../types/pharmacy";
 import {
@@ -33,6 +34,8 @@ interface DraftLine {
   medicineId: string;
   batchNumber: string;
   expiryDate: string;
+  unitName: string;
+  conversionFactor: number;
   quantity: string;
   importPrice: string;
 }
@@ -53,7 +56,18 @@ export function ImportsView() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [formSupplierId, setFormSupplierId] = useState("");
   const [lines, setLines] = useState<DraftLine[]>([]);
+  const [unitsByMed, setUnitsByMed] = useState<Record<number, MedicineUnit[]>>(
+    {}
+  );
+  const fetchedUnitIdsRef = useRef<Set<number>>(new Set());
   const [formBusy, setFormBusy] = useState(false);
+
+  const loadUnitsForMedicine = useCallback(async (medicineId: number) => {
+    if (!medicineId || fetchedUnitIdsRef.current.has(medicineId)) return;
+    fetchedUnitIdsRef.current.add(medicineId);
+    const units = await coreApi.getUnitConversions(medicineId).catch(() => []);
+    setUnitsByMed((prev) => ({ ...prev, [medicineId]: units }));
+  }, []);
 
   // Detail drawer
   const [detail, setDetail] = useState<ImportReceipt | null>(null);
@@ -114,17 +128,21 @@ export function ImportsView() {
       });
       return;
     }
+    const firstMed = medicines[0];
     setEditingId(null);
     setFormSupplierId(String(suppliers[0].id));
     setLines([
       {
-        medicineId: String(medicines[0].id),
+        medicineId: String(firstMed.id),
         batchNumber: defaultBatch(),
         expiryDate: defaultExpiry(),
+        unitName: firstMed.baseUnit,
+        conversionFactor: 1,
         quantity: "100",
         importPrice: "1200",
       },
     ]);
+    void loadUnitsForMedicine(firstMed.id);
     setFormOpen(true);
   };
 
@@ -133,13 +151,19 @@ export function ImportsView() {
     setEditingId(r.id);
     setFormSupplierId(String(r.supplierId));
     setLines(
-      r.details.map((d) => ({
-        medicineId: String(d.medicineId),
-        batchNumber: d.batchNumber,
-        expiryDate: d.expiryDate.slice(0, 10),
-        quantity: String(d.quantity),
-        importPrice: String(d.importPrice),
-      }))
+      r.details.map((d) => {
+        const med = medicines.find((m) => m.id === d.medicineId);
+        void loadUnitsForMedicine(d.medicineId);
+        return {
+          medicineId: String(d.medicineId),
+          batchNumber: d.batchNumber,
+          expiryDate: d.expiryDate.slice(0, 10),
+          unitName: med?.baseUnit ?? "",
+          conversionFactor: 1,
+          quantity: String(d.quantity),
+          importPrice: String(d.importPrice),
+        };
+      })
     );
     setFormOpen(true);
   };
@@ -159,17 +183,46 @@ export function ImportsView() {
 
   const handleSave = async () => {
     if (!formSupplierId || lines.length === 0) return;
+
+    for (let i = 0; i < lines.length; i += 1) {
+      const l = lines[i];
+      const qty = Number(l.quantity);
+      const price = Number(l.importPrice);
+      if (!Number.isInteger(qty) || qty <= 0) {
+        pushToast({
+          title: `Dòng #${i + 1}: Số lượng phải là số nguyên dương`,
+          tone: "danger",
+        });
+        return;
+      }
+      if (!Number.isFinite(price) || price <= 0) {
+        pushToast({
+          title: `Dòng #${i + 1}: Giá nhập phải lớn hơn 0`,
+          tone: "danger",
+        });
+        return;
+      }
+    }
+
     setFormBusy(true);
     try {
       const payload = {
         supplierId: Number(formSupplierId),
-        details: lines.map((l) => ({
-          medicineId: Number(l.medicineId),
-          batchNumber: l.batchNumber.trim(),
-          expiryDate: l.expiryDate,
-          quantity: Number(l.quantity),
-          importPrice: Number(l.importPrice),
-        })),
+        details: lines.map((l) => {
+          const qty = Number(l.quantity);
+          const price = Number(l.importPrice);
+          const factor = l.conversionFactor > 0 ? l.conversionFactor : 1;
+          return {
+            medicineId: Number(l.medicineId),
+            batchNumber: l.batchNumber.trim(),
+            expiryDate: l.expiryDate,
+            quantity: qty * factor,
+            importPrice:
+              factor > 1
+                ? Math.round((price / factor) * 100) / 100
+                : price,
+          };
+        }),
       };
       if (editingId) {
         await coreApi.updateImportReceipt(editingId, payload);
@@ -369,9 +422,9 @@ export function ImportsView() {
             ? `Sửa phiếu nhập #${editingId}`
             : "Lập phiếu nhập kho (Nháp)"
         }
-        subtitle="Hỗ trợ thêm nhiều dòng thuốc trong một phiếu nhập."
+        subtitle="Hỗ trợ thêm nhiều dòng thuốc và tự quy đổi về đơn vị gốc khi lưu."
         icon="inventory_2"
-        maxWidthClass="max-w-2xl"
+        maxWidthClass="max-w-3xl"
         footer={
           <>
             <Button variant="outlined" onClick={() => setFormOpen(false)}>
@@ -402,115 +455,223 @@ export function ImportsView() {
               variant="outlined"
               size="sm"
               icon="add"
-              onClick={() =>
+              onClick={() => {
+                const firstMed = medicines[0];
+                if (firstMed) {
+                  void loadUnitsForMedicine(firstMed.id);
+                }
                 setLines((p) => [
                   ...p,
                   {
-                    medicineId: String(medicines[0]?.id ?? ""),
+                    medicineId: String(firstMed?.id ?? ""),
                     batchNumber: `${defaultBatch()}-${p.length + 1}`,
                     expiryDate: defaultExpiry(),
+                    unitName: firstMed?.baseUnit ?? "",
+                    conversionFactor: 1,
                     quantity: "50",
                     importPrice: "1000",
                   },
-                ])
-              }
+                ]);
+              }}
             >
               Thêm dòng
             </Button>
           </div>
 
-          <div className="space-y-3">
-            {lines.map((line, idx) => (
-              <div
-                key={idx}
-                className="space-y-3 rounded-ui-card border border-hairline bg-surface-2 p-3"
-              >
-                <div className="flex items-end gap-2">
-                  <Select
-                    label={`Thuốc #${idx + 1}`}
-                    value={line.medicineId}
-                    onChange={(e) =>
-                      setLines((p) =>
-                        p.map((x, i) =>
-                          i === idx ? { ...x, medicineId: e.target.value } : x
-                        )
-                      )
-                    }
-                    options={medicines.map((m) => ({
-                      value: String(m.id),
-                      label: `${m.name} (${m.baseUnit})`,
-                    }))}
-                    wrapperClassName="flex-1"
-                  />
-                  {lines.length > 1 && (
-                    <IconButton
-                      icon="delete"
-                      size="sm"
-                      ariaLabel="Xóa dòng"
-                      onClick={() =>
-                        setLines((p) => p.filter((_, i) => i !== idx))
-                      }
-                      className="text-danger-text hover:bg-danger/[0.12]"
+          <div className="max-h-[50vh] space-y-3 overflow-y-auto pr-1">
+            {lines.map((line, idx) => {
+              const med = medicines.find(
+                (m) => m.id === Number(line.medicineId)
+              );
+              const baseUnit = med?.baseUnit || "";
+              const convUnits = med ? unitsByMed[med.id] ?? [] : [];
+              const unitOptions = [
+                {
+                  value: baseUnit,
+                  label: `${baseUnit || "Đơn vị gốc"} (Đơn vị gốc)`,
+                },
+                ...convUnits
+                  .filter(
+                    (u) => u.unitName.toLowerCase() !== baseUnit.toLowerCase()
+                  )
+                  .map((u) => ({
+                    value: u.unitName,
+                    label: `${u.unitName} (x${u.factor} ${baseUnit})`,
+                  })),
+              ];
+              const displayUnit = line.unitName || baseUnit;
+              const qtyNum = Number(line.quantity) || 0;
+              const priceNum = Number(line.importPrice) || 0;
+              const lineTotal = qtyNum * priceNum;
+              const baseQty = qtyNum * line.conversionFactor;
+              const basePrice =
+                line.conversionFactor > 1
+                  ? Math.round((priceNum / line.conversionFactor) * 100) / 100
+                  : priceNum;
+
+              return (
+                <div
+                  key={idx}
+                  className="space-y-3 rounded-ui-card border border-hairline bg-surface-2 p-3.5"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-hairline pb-2">
+                    <div className="flex items-center gap-2">
+                      <Badge tone="neutral" dot={false}>
+                        Dòng #{idx + 1}
+                      </Badge>
+                      {med && (
+                        <span className="hidden truncate text-ui-caption text-ink-2 sm:inline">
+                          {med.name}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-ui-callout font-semibold tabular-nums text-ink">
+                        {formatVnd(lineTotal)}
+                      </span>
+                      {lines.length > 1 && (
+                        <IconButton
+                          icon="delete"
+                          size="sm"
+                          ariaLabel="Xóa dòng"
+                          onClick={() =>
+                            setLines((p) => p.filter((_, i) => i !== idx))
+                          }
+                          className="text-danger-text hover:bg-danger/[0.12]"
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                    <Select
+                      label="Thuốc"
+                      value={line.medicineId}
+                      onChange={(e) => {
+                        const nextId = Number(e.target.value);
+                        const nextMed = medicines.find((m) => m.id === nextId);
+                        void loadUnitsForMedicine(nextId);
+                        setLines((p) =>
+                          p.map((x, i) =>
+                            i === idx
+                              ? {
+                                  ...x,
+                                  medicineId: e.target.value,
+                                  unitName: nextMed?.baseUnit ?? "",
+                                  conversionFactor: 1,
+                                }
+                              : x
+                          )
+                        );
+                      }}
+                      options={medicines.map((m) => ({
+                        value: String(m.id),
+                        label: `${m.name} (${m.baseUnit})`,
+                      }))}
+                      wrapperClassName="sm:col-span-7"
                     />
+                    <Select
+                      label="Đơn vị nhập"
+                      value={displayUnit}
+                      onChange={(e) => {
+                        const nextUnit = e.target.value;
+                        const matched = convUnits.find(
+                          (u) => u.unitName === nextUnit
+                        );
+                        setLines((p) =>
+                          p.map((x, i) =>
+                            i === idx
+                              ? {
+                                  ...x,
+                                  unitName: nextUnit,
+                                  conversionFactor: matched?.factor ?? 1,
+                                }
+                              : x
+                          )
+                        );
+                      }}
+                      options={unitOptions}
+                      wrapperClassName="sm:col-span-5"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <TextField
+                      label="Số lô"
+                      required
+                      value={line.batchNumber}
+                      onChange={(e) =>
+                        setLines((p) =>
+                          p.map((x, i) =>
+                            i === idx ? { ...x, batchNumber: e.target.value } : x
+                          )
+                        )
+                      }
+                    />
+                    <TextField
+                      label="Hạn sử dụng"
+                      required
+                      type="date"
+                      value={line.expiryDate}
+                      onChange={(e) =>
+                        setLines((p) =>
+                          p.map((x, i) =>
+                            i === idx ? { ...x, expiryDate: e.target.value } : x
+                          )
+                        )
+                      }
+                    />
+                    <TextField
+                      label={
+                        displayUnit ? `Số lượng (${displayUnit})` : "Số lượng"
+                      }
+                      required
+                      type="number"
+                      min={1}
+                      value={line.quantity}
+                      onChange={(e) =>
+                        setLines((p) =>
+                          p.map((x, i) =>
+                            i === idx ? { ...x, quantity: e.target.value } : x
+                          )
+                        )
+                      }
+                    />
+                    <TextField
+                      label={
+                        displayUnit
+                          ? `Giá nhập / ${displayUnit} (đ)`
+                          : "Giá nhập (đ)"
+                      }
+                      required
+                      type="number"
+                      min={1}
+                      value={line.importPrice}
+                      onChange={(e) =>
+                        setLines((p) =>
+                          p.map((x, i) =>
+                            i === idx
+                              ? { ...x, importPrice: e.target.value }
+                              : x
+                          )
+                        )
+                      }
+                    />
+                  </div>
+
+                  {line.conversionFactor > 1 && baseUnit && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-ui-control border border-accent/25 bg-accent/[0.08] px-3 py-1.5 text-ui-caption tabular-nums text-accent-strong">
+                      <span>
+                        Quy đổi nhập kho: <strong>{baseQty} {baseUnit}</strong>
+                      </span>
+                      <span>
+                        Đơn giá gốc: <strong>{formatVnd(basePrice)}/{baseUnit}</strong>
+                      </span>
+                    </div>
                   )}
                 </div>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <TextField
-                    label="Số lô"
-                    required
-                    value={line.batchNumber}
-                    onChange={(e) =>
-                      setLines((p) =>
-                        p.map((x, i) =>
-                          i === idx ? { ...x, batchNumber: e.target.value } : x
-                        )
-                      )
-                    }
-                  />
-                  <TextField
-                    label="Hạn sử dụng"
-                    required
-                    type="date"
-                    value={line.expiryDate}
-                    onChange={(e) =>
-                      setLines((p) =>
-                        p.map((x, i) =>
-                          i === idx ? { ...x, expiryDate: e.target.value } : x
-                        )
-                      )
-                    }
-                  />
-                  <TextField
-                    label="Số lượng"
-                    required
-                    type="number"
-                    min={1}
-                    value={line.quantity}
-                    onChange={(e) =>
-                      setLines((p) =>
-                        p.map((x, i) =>
-                          i === idx ? { ...x, quantity: e.target.value } : x
-                        )
-                      )
-                    }
-                  />
-                  <TextField
-                    label="Giá nhập (đ)"
-                    required
-                    type="number"
-                    min={1}
-                    value={line.importPrice}
-                    onChange={(e) =>
-                      setLines((p) =>
-                        p.map((x, i) =>
-                          i === idx ? { ...x, importPrice: e.target.value } : x
-                        )
-                      )
-                    }
-                  />
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="flex justify-between border-t border-hairline pt-3 text-ui-title-3 text-ink">

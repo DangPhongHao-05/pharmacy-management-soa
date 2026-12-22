@@ -1,4 +1,4 @@
-﻿// Repositories/ImportRepository.cs
+// Repositories/ImportRepository.cs
 using Core_Service.Data;
 using Core_Service.Interfaces.Repositories;
 using Core_Service.Models;
@@ -85,18 +85,27 @@ namespace Core_Service.Repositories
                             MedicineId = detail.MedicineId,
                             BatchNumber = detail.BatchNumber,
                             ExpiryDate = detail.ExpiryDate,
-                            Quantity = detail.Quantity
+                            Quantity = detail.Quantity,
+                            UnitCost = detail.ImportPrice
                         };
                         _context.MedicineBatches.Add(batch);
                         await _context.SaveChangesAsync(); // Lưu để lấy batch.Id
                     }
                     else
                     {
-                        // Đã có -> Kiểm tra lệch hạn sử dụng và cộng dồn số lượng
+                        // Đã có -> Kiểm tra lệch hạn sử dụng, cập nhật giá vốn bình quân gia quyền và cộng dồn số lượng
                         if (batch.ExpiryDate != detail.ExpiryDate)
                             throw new InvalidOperationException($"Lô {detail.BatchNumber} đã tồn tại với hạn sử dụng khác ({batch.ExpiryDate}).");
 
-                        batch.Quantity += detail.Quantity;
+                        var totalQty = batch.Quantity + detail.Quantity;
+                        if (totalQty > 0)
+                        {
+                            batch.UnitCost = Math.Round(
+                                ((batch.Quantity * batch.UnitCost) + (detail.Quantity * detail.ImportPrice)) / totalQty,
+                                2,
+                                MidpointRounding.AwayFromZero);
+                        }
+                        batch.Quantity = totalQty;
                         _context.MedicineBatches.Update(batch);
                     }
 

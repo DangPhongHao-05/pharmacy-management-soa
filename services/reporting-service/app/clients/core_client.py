@@ -72,3 +72,30 @@ class CoreClient:
             headers=headers,
             params=params,
         )
+
+    async def get_suppliers(
+        self,
+        headers: dict[str, str] | None = None,
+    ) -> list[dict[str, Any]]:
+        return await self._get_list("/api/core/Supplier", headers=headers)
+
+    async def get_stock_movements(
+        self,
+        headers: dict[str, str] | None = None,
+        *,
+        movement_type: str | None = None,
+        from_date: str | None = None,
+        to_date: str | None = None,
+    ) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {}
+        if movement_type:
+            params["movementType"] = movement_type
+        if from_date:
+            params["fromDate"] = from_date
+        if to_date:
+            params["toDate"] = to_date
+        return await self._get_list(
+            "/api/core/inventory/movements",
+            headers=headers,
+            params=params or None,
+        )

@@ -53,6 +53,7 @@ public class AuthController {
 				.build();
 	}
 
+	@PreAuthorize("hasRole('MANAGER')")
 	@PostMapping("/signup")
 	public ResponseDTO<SignUpResponseDto> signUp(
 			@RequestBody SignUpRequestDto request

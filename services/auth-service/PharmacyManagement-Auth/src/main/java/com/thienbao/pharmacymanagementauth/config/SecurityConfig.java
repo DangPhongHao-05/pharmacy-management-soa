@@ -55,7 +55,7 @@ public class SecurityConfig {
 						/// AuthController
 
 						.requestMatchers(HttpMethod.POST, "/api/auth/signin").permitAll()
-						.requestMatchers(HttpMethod.POST, "/api/auth/signup").permitAll()
+						.requestMatchers(HttpMethod.POST, "/api/auth/signup").hasRole("MANAGER")
 						.requestMatchers(HttpMethod.POST, "/api/auth/signout").authenticated()
 						.requestMatchers(HttpMethod.POST, "/api/auth/refresh").permitAll()
 

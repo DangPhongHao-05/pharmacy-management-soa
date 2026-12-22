@@ -51,7 +51,15 @@ namespace Core_Service.Repositories
                         .Sum(b => (int?)b.Quantity) ?? 0,
                     ExpiredQuantity = m.MedicineBatches
                         .Where(b => b.ExpiryDate <= today)
-                        .Sum(b => (int?)b.Quantity) ?? 0
+                        .Sum(b => (int?)b.Quantity) ?? 0,
+                    InventoryValue = m.MedicineBatches
+                        .Sum(b => (decimal?)(b.Quantity * b.UnitCost)) ?? 0m,
+                    AvailableInventoryValue = m.MedicineBatches
+                        .Where(b => b.ExpiryDate > today)
+                        .Sum(b => (decimal?)(b.Quantity * b.UnitCost)) ?? 0m,
+                    ExpiredInventoryValue = m.MedicineBatches
+                        .Where(b => b.ExpiryDate <= today)
+                        .Sum(b => (decimal?)(b.Quantity * b.UnitCost)) ?? 0m
                 })
                 .OrderBy(x => x.MedicineName)
                 .ToListAsync();
@@ -81,7 +89,8 @@ namespace Core_Service.Repositories
                 ExpiryDate = b.ExpiryDate,
                 Quantity = b.Quantity,
                 IsExpired = b.ExpiryDate <= today,
-                DaysUntilExpiry = b.ExpiryDate.DayNumber - today.DayNumber
+                DaysUntilExpiry = b.ExpiryDate.DayNumber - today.DayNumber,
+                UnitCost = b.UnitCost
             }).ToList();
         }
 
@@ -118,7 +127,9 @@ namespace Core_Service.Repositories
                     ExpiryDate = b.ExpiryDate,
                     Quantity = b.Quantity,
                     DaysUntilExpiry = daysLeft,
-                    AlertLevel = alertLevel
+                    AlertLevel = alertLevel,
+                    UnitCost = b.UnitCost,
+                    StockValue = b.Quantity * b.UnitCost
                 };
             }).ToList();
         }
@@ -266,7 +277,9 @@ namespace Core_Service.Repositories
                     QuantityChange = sm.QuantityChange,
                     ReferenceId = sm.ReferenceId,
                     CreatedBy = sm.CreatedBy,
-                    CreatedAt = sm.CreatedAt
+                    CreatedAt = sm.CreatedAt,
+                    UnitCost = sm.Batch.UnitCost,
+                    TotalCostValue = Math.Abs(sm.QuantityChange) * sm.Batch.UnitCost
                 })
                 .ToListAsync();
         }

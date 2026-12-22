@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Core_Service.Models;
 using Microsoft.EntityFrameworkCore;
@@ -139,6 +139,10 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.Quantity)
                 .HasDefaultValue(0)
                 .HasColumnName("quantity");
+            entity.Property(e => e.UnitCost)
+                .HasPrecision(12, 2)
+                .HasDefaultValue(0m)
+                .HasColumnName("unit_cost");
 
             entity.HasOne(d => d.Medicine).WithMany(p => p.MedicineBatches)
                 .HasForeignKey(d => d.MedicineId)

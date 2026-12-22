@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace Core_Service.Models;
@@ -14,6 +14,8 @@ public partial class MedicineBatch
     public DateOnly ExpiryDate { get; set; }
 
     public int Quantity { get; set; }
+
+    public decimal UnitCost { get; set; }
 
     public virtual Medicine Medicine { get; set; } = null!;
 
