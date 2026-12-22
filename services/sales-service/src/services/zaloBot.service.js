@@ -73,11 +73,15 @@ const UNLINK_KEYWORDS = new Set([
   '5',
 ]);
 
-const LINK_WITH_OTP_PREFIX_PATTERN = /^(?:\/?lienket|\/?dk)\s+(\S+)\s+(\d{6})(?:\s+(.+))?$/i;
+const LINK_WITH_OTP_PREFIX_PATTERN = /^(?:\/?lienket|\/?lk|\/?dk)\s+(\S+)\s+(\d{6})(?:\s+(.+))?$/i;
 const BARE_PHONE_WITH_OTP_PATTERN = /^(\S+)\s+(\d{6})$/;
 const OTP_COMMAND_PATTERN = /^\/?(?:otp|xacnhan)\s+(\d{6})$/i;
 const SIX_DIGIT_OTP_PATTERN = /^\d{6}$/;
-const LINK_PREFIX_PATTERN = /^(?:\/?lienket|\/?dk)\s+(\S+)(?:\s+(.+))?$/i;
+const LINK_PREFIX_PATTERN = /^(?:\/?lienket|\/?lk|\/?dk)\s+(\S+)(?:\s+(.+))?$/i;
+const POINTS_PHONE_PATTERN = /^\/?(?:diem|điểm)\s+(\S+)$/i;
+const HISTORY_PHONE_PATTERN = /^\/?(?:lichsu|lịch\s*sử)\s+(\S+)$/i;
+const UNLINK_ALL_PATTERN = /^\/?(?:huylienket|hủy\s*liên\s*kết|huỷ\s*liên\s*kết)\s+(?:tatca|all|tất\s*cả)$/i;
+const UNLINK_PHONE_PATTERN = /^\/?(?:huylienket|hủy\s*liên\s*kết|huỷ\s*liên\s*kết)\s+(\S+)$/i;
 
 /**
  * Xác thực header `X-Bot-Api-Secret-Token` của webhook Zalo Bot.
@@ -143,10 +147,42 @@ export function extractIncomingMessage(payload) {
 }
 
 /**
+ * Phát hiện sự kiện tin nhắn Zalo không hỗ trợ (`message.unsupported.received`),
+ * ví dụ khi Zalo tự chuyển số điện thoại đã kết bạn thành danh thiếp.
+ *
+ * @param {object} payload
+ * @returns {{ chatId: string, eventName: string } | null}
+ */
+export function extractUnsupportedMessage(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+
+  const body =
+    payload.result && typeof payload.result === 'object' && !Array.isArray(payload.result)
+      ? payload.result
+      : payload;
+
+  if (body.event_name !== 'message.unsupported.received') {
+    return null;
+  }
+
+  if (body.message?.from?.is_bot === true) {
+    return null;
+  }
+
+  const chatId = body.message?.chat?.id ?? body.message?.from?.id ?? body.sender?.id;
+  if (!chatId) return null;
+
+  return {
+    chatId: String(chatId),
+    eventName: body.event_name,
+  };
+}
+
+/**
  * Phân tích câu lệnh người dùng gửi cho Zalo Bot.
  *
  * @param {string} rawText
- * @returns {{ type: 'help' | 'link' | 'link_with_otp' | 'link_guide' | 'verify_otp' | 'points' | 'history' | 'list' | 'unlink' | 'unknown', phone?: string, otp?: string, fullName?: string|null }}
+ * @returns {{ type: 'help' | 'link' | 'link_with_otp' | 'link_guide' | 'verify_otp' | 'points' | 'history' | 'list' | 'unlink' | 'unknown', phone?: string|null, otp?: string, fullName?: string|null, all?: boolean }}
  */
 export function parseBotCommand(rawText) {
   const text = String(rawText ?? '').trim();
@@ -158,10 +194,10 @@ export function parseBotCommand(rawText) {
     return { type: 'help' };
   }
   if (POINTS_KEYWORDS.has(normalized)) {
-    return { type: 'points' };
+    return { type: 'points', phone: null };
   }
   if (HISTORY_KEYWORDS.has(normalized)) {
-    return { type: 'history' };
+    return { type: 'history', phone: null };
   }
   if (LIST_KEYWORDS.has(normalized)) {
     return { type: 'list' };
@@ -170,7 +206,29 @@ export function parseBotCommand(rawText) {
     return { type: 'link_guide' };
   }
   if (UNLINK_KEYWORDS.has(normalized)) {
-    return { type: 'unlink' };
+    return { type: 'unlink', phone: null, all: false };
+  }
+
+  if (UNLINK_ALL_PATTERN.test(normalized)) {
+    return { type: 'unlink', phone: null, all: true };
+  }
+
+  const unlinkPhoneMatch = text.match(UNLINK_PHONE_PATTERN);
+  if (unlinkPhoneMatch) {
+    const phone = normalizeVietnamesePhone(unlinkPhoneMatch[1]);
+    return phone ? { type: 'unlink', phone, all: false } : { type: 'unknown' };
+  }
+
+  const pointsPhoneMatch = text.match(POINTS_PHONE_PATTERN);
+  if (pointsPhoneMatch) {
+    const phone = normalizeVietnamesePhone(pointsPhoneMatch[1]);
+    return phone ? { type: 'points', phone } : { type: 'unknown' };
+  }
+
+  const historyPhoneMatch = text.match(HISTORY_PHONE_PATTERN);
+  if (historyPhoneMatch) {
+    const phone = normalizeVietnamesePhone(historyPhoneMatch[1]);
+    return phone ? { type: 'history', phone } : { type: 'unknown' };
   }
 
   if (SIX_DIGIT_OTP_PATTERN.test(text)) {
@@ -224,11 +282,11 @@ function buildHelpMessage() {
     `Tỷ lệ tích điểm: ${getLoyaltyRuleSummary()}`,
     '',
     'Gửi số tương ứng để chọn nhanh:',
-    '1️⃣ Xem điểm hiện tại (diem)',
-    '2️⃣ Lịch sử 5 giao dịch gần nhất (lichsu)',
+    '1️⃣ Xem điểm hiện tại (diem [SĐT])',
+    '2️⃣ Lịch sử 5 giao dịch gần nhất (lichsu [SĐT])',
     '3️⃣ SĐT đã liên kết với Zalo này (list)',
-    '4️⃣ Hướng dẫn liên kết SĐT bằng OTP 6 số',
-    '5️⃣ Hủy liên kết SĐT hiện tại (huylienket)',
+    '4️⃣ Hướng dẫn liên kết thêm SĐT bằng OTP 6 số',
+    '5️⃣ Hủy liên kết SĐT (huylienket <SĐT|tatca>)',
     '0️⃣ Mở lại menu (menu / help)',
   ].join('\n');
 }
@@ -237,10 +295,12 @@ function buildLinkGuideMessage() {
   const ttlMinutes = Math.max(1, Math.round(env.zaloOtpTtlSeconds / 60));
   return [
     '🔐 Hướng dẫn liên kết SĐT bằng OTP 6 số:',
-    '1. Gửi số điện thoại (vd: 0901234567) để tạo yêu cầu',
+    '1. Gửi: lk 0901234567 (hoặc lienket 0901234567)',
+    '   Mẹo: thêm "lk " phía trước để tránh Zalo tự chuyển SĐT thành danh thiếp.',
     `2. Hỏi nhân viên nhà thuốc để nhận mã OTP 6 số (hiệu lực ${ttlMinutes} phút)`,
     '3. Gửi lại mã 6 số (vd: 123456 hoặc "otp 123456") để hoàn tất',
-    '   Hoặc gửi nhanh: "lienket 0901234567 123456"',
+    '   Hoặc gửi nhanh: "lk 0901234567 123456"',
+    '   (1 Zalo có thể liên kết nhiều SĐT khác nhau)',
     '',
     'Gửi 0 hoặc "menu" để quay lại menu.',
   ].join('\n');
@@ -269,14 +329,6 @@ async function handleLinkCommand({ chatId, phone, fullName, displayName }) {
   const ttlMinutes = Math.max(1, Math.round(env.zaloOtpTtlSeconds / 60));
 
   return withTransaction(async (client) => {
-    const existingByChat = await CustomerModel.findByZaloChatId(chatId, client);
-    if (existingByChat && existingByChat.phone !== phone) {
-      return [
-        `Tài khoản Zalo này đang liên kết với SĐT ${existingByChat.phone}.`,
-        'Vui lòng gửi "huylienket" trước nếu muốn đổi sang số điện thoại khác.',
-      ].join('\n');
-    }
-
     const ensured = await CustomerModel.findOrCreateByPhone(
       { phone, fullName: resolvedName },
       client,
@@ -337,7 +389,7 @@ async function verifyAndCompleteLink({ chatId, otpRecord, inputOtp, fallbackFull
   if (!otpRecord) {
     return [
       'Không tìm thấy yêu cầu liên kết OTP nào đang chờ.',
-      'Hãy gửi số điện thoại trước (vd: 0901234567) để tạo yêu cầu.',
+      'Hãy gửi "lk 0901234567" trước để tạo yêu cầu.',
     ].join('\n');
   }
 
@@ -371,14 +423,6 @@ async function verifyAndCompleteLink({ chatId, otpRecord, inputOtp, fallbackFull
       ].join('\n');
     }
     return `Mã OTP không đúng. Bạn còn ${remaining} lần thử.`;
-  }
-
-  const existingByChat = await CustomerModel.findByZaloChatId(chatId, client);
-  if (existingByChat && existingByChat.id !== otpRecord.customerId) {
-    return [
-      `Tài khoản Zalo này đang liên kết với SĐT ${existingByChat.phone}.`,
-      'Vui lòng gửi "huylienket" trước nếu muốn đổi sang số điện thoại khác.',
-    ].join('\n');
   }
 
   const customer = await CustomerModel.findByIdForUpdate(otpRecord.customerId, client);
@@ -430,14 +474,6 @@ async function handleVerifyOtpCommand({ chatId, otp, displayName }) {
 
 async function handleLinkWithOtpCommand({ chatId, phone, otp, fullName, displayName }) {
   return withTransaction(async (client) => {
-    const existingByChat = await CustomerModel.findByZaloChatId(chatId, client);
-    if (existingByChat && existingByChat.phone !== phone) {
-      return [
-        `Tài khoản Zalo này đang liên kết với SĐT ${existingByChat.phone}.`,
-        'Vui lòng gửi "huylienket" trước nếu muốn đổi sang số điện thoại khác.',
-      ].join('\n');
-    }
-
     const otpRecord = await ZaloLinkOtpModel.findActiveByPhone(phone, client);
     if (otpRecord && otpRecord.zaloChatId && otpRecord.zaloChatId !== chatId) {
       return [
@@ -458,59 +494,127 @@ async function handleLinkWithOtpCommand({ chatId, phone, otp, fullName, displayN
   });
 }
 
-async function handlePointsCommand(chatId) {
-  const customer = await CustomerModel.findByZaloChatId(chatId);
-  if (!customer) {
+async function handlePointsCommand(chatId, targetPhone = null) {
+  const customers = await CustomerModel.findAllByZaloChatId(chatId);
+  if (customers.length === 0) {
     return [
       'Bạn chưa liên kết số điện thoại tích điểm.',
-      'Hãy gửi số điện thoại (ví dụ: 0901234567) để liên kết ngay.',
+      'Hãy gửi "lk 0901234567" để tạo yêu cầu liên kết.',
     ].join('\n');
   }
+
+  if (targetPhone) {
+    const customer = customers.find((c) => c.phone === targetPhone);
+    if (!customer) {
+      return `Số điện thoại ${targetPhone} chưa được liên kết với Zalo này.`;
+    }
+    return [
+      `💳 Thông tin tích điểm`,
+      customer.fullName ? `• Khách hàng: ${customer.fullName}` : null,
+      `• SĐT: ${customer.phone}`,
+      `• Tổng điểm hiện tại: ${customer.totalPoints} điểm`,
+      `Tỷ lệ: ${getLoyaltyRuleSummary()}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  if (customers.length === 1) {
+    const customer = customers[0];
+    return [
+      `💳 Thông tin tích điểm`,
+      customer.fullName ? `• Khách hàng: ${customer.fullName}` : null,
+      `• SĐT: ${customer.phone}`,
+      `• Tổng điểm hiện tại: ${customer.totalPoints} điểm`,
+      `Tỷ lệ: ${getLoyaltyRuleSummary()}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  const totalCombined = customers.reduce((sum, c) => sum + c.totalPoints, 0);
+  const lines = customers.map((c, idx) => {
+    const namePart = c.fullName ? ` (${c.fullName})` : '';
+    return `${idx + 1}. ${c.phone}${namePart}: ${c.totalPoints} điểm`;
+  });
 
   return [
-    `💳 Thông tin tích điểm`,
-    customer.fullName ? `• Khách hàng: ${customer.fullName}` : null,
-    `• SĐT: ${customer.phone}`,
-    `• Tổng điểm hiện tại: ${customer.totalPoints} điểm`,
+    `💳 Điểm tích lũy các SĐT đã liên kết (${customers.length}):`,
+    ...lines,
+    `• Tổng cộng: ${totalCombined} điểm`,
     `Tỷ lệ: ${getLoyaltyRuleSummary()}`,
-  ]
-    .filter(Boolean)
-    .join('\n');
+  ].join('\n');
 }
 
-async function handleHistoryCommand(chatId) {
-  const customer = await CustomerModel.findByZaloChatId(chatId);
-  if (!customer) {
+async function handleHistoryCommand(chatId, targetPhone = null) {
+  const customers = await CustomerModel.findAllByZaloChatId(chatId);
+  if (customers.length === 0) {
     return [
       'Bạn chưa liên kết số điện thoại tích điểm.',
-      'Hãy gửi số điện thoại (ví dụ: 0901234567) để liên kết ngay.',
+      'Hãy gửi "lk 0901234567" để tạo yêu cầu liên kết.',
     ].join('\n');
   }
 
-  const transactions = await PointTransactionModel.findByCustomerId(customer.id, {
-    limit: 5,
-    offset: 0,
-  });
+  if (targetPhone || customers.length === 1) {
+    const customer = targetPhone
+      ? customers.find((c) => c.phone === targetPhone)
+      : customers[0];
+    if (!customer) {
+      return `Số điện thoại ${targetPhone} chưa được liên kết với Zalo này.`;
+    }
+
+    const transactions = await PointTransactionModel.findByCustomerId(customer.id, {
+      limit: 5,
+      offset: 0,
+    });
+
+    if (transactions.length === 0) {
+      return [
+        `📋 Lịch sử điểm (${customer.phone})`,
+        'Chưa có giao dịch điểm nào.',
+        `Tổng điểm hiện tại: ${customer.totalPoints} điểm`,
+      ].join('\n');
+    }
+
+    const lines = transactions.map((tx) => {
+      const sign = tx.pointsChange > 0 ? `+${tx.pointsChange}` : `${tx.pointsChange}`;
+      const dateStr = formatHistoryDate(tx.createdAt);
+      const label = tx.note || tx.type;
+      return `• ${dateStr}: ${sign} điểm — ${label}`;
+    });
+
+    return [
+      `📋 5 giao dịch điểm gần nhất (${customer.phone})`,
+      ...lines,
+      `Tổng điểm hiện tại: ${customer.totalPoints} điểm`,
+    ].join('\n');
+  }
+
+  const phoneById = new Map(customers.map((c) => [c.id, c.phone]));
+  const transactions = await PointTransactionModel.findByCustomerIds(
+    customers.map((c) => c.id),
+    { limit: 5, offset: 0 },
+  );
 
   if (transactions.length === 0) {
     return [
-      `📋 Lịch sử điểm (${customer.phone})`,
+      `📋 Lịch sử điểm (${customers.length} SĐT đã liên kết)`,
       'Chưa có giao dịch điểm nào.',
-      `Tổng điểm hiện tại: ${customer.totalPoints} điểm`,
     ].join('\n');
   }
 
   const lines = transactions.map((tx) => {
     const sign = tx.pointsChange > 0 ? `+${tx.pointsChange}` : `${tx.pointsChange}`;
     const dateStr = formatHistoryDate(tx.createdAt);
+    const phone = phoneById.get(tx.customerId) ?? '';
     const label = tx.note || tx.type;
-    return `• ${dateStr}: ${sign} điểm — ${label}`;
+    return `• ${dateStr} [${phone}]: ${sign} điểm — ${label}`;
   });
 
   return [
-    `📋 5 giao dịch điểm gần nhất (${customer.phone})`,
+    `📋 5 giao dịch điểm gần nhất (${customers.length} SĐT):`,
     ...lines,
-    `Tổng điểm hiện tại: ${customer.totalPoints} điểm`,
+    'Gửi "lichsu <SĐT>" để lọc riêng 1 số.',
   ].join('\n');
 }
 
@@ -519,7 +623,7 @@ async function handleListCommand(chatId) {
   if (customers.length === 0) {
     return [
       'Tài khoản Zalo này chưa liên kết số điện thoại nào.',
-      'Hãy gửi số điện thoại (ví dụ: 0901234567) để liên kết ngay.',
+      'Hãy gửi "lk 0901234567" để tạo yêu cầu liên kết.',
     ].join('\n');
   }
 
@@ -534,13 +638,40 @@ async function handleListCommand(chatId) {
   ].join('\n');
 }
 
-async function handleUnlinkCommand(chatId) {
-  const unlinked = await CustomerModel.unlinkZaloChatId(chatId);
-  if (!unlinked) {
+async function handleUnlinkCommand(chatId, { phone = null, all = false } = {}) {
+  if (phone) {
+    const unlinked = await CustomerModel.unlinkPhoneForZaloChatId(chatId, phone);
+    if (!unlinked) {
+      return `Số điện thoại ${phone} hiện không liên kết với tài khoản Zalo này.`;
+    }
+    return `Đã hủy liên kết Zalo khỏi số điện thoại ${unlinked.phone}. Điểm thưởng của số này vẫn được bảo lưu (${unlinked.totalPoints} điểm).`;
+  }
+
+  if (all) {
+    const unlinkedList = await CustomerModel.unlinkZaloChatId(chatId);
+    if (unlinkedList.length === 0) {
+      return 'Tài khoản Zalo này hiện chưa liên kết với số điện thoại nào.';
+    }
+    const phones = unlinkedList.map((c) => c.phone).join(', ');
+    return `Đã hủy liên kết toàn bộ ${unlinkedList.length} SĐT (${phones}). Điểm thưởng của các số này vẫn được bảo lưu.`;
+  }
+
+  const customers = await CustomerModel.findAllByZaloChatId(chatId);
+  if (customers.length === 0) {
     return 'Tài khoản Zalo này hiện chưa liên kết với số điện thoại nào.';
   }
 
-  return `Đã hủy liên kết Zalo khỏi số điện thoại ${unlinked.phone}. Điểm thưởng của bạn vẫn được bảo lưu (${unlinked.totalPoints} điểm).`;
+  if (customers.length === 1) {
+    const unlinked = await CustomerModel.unlinkPhoneForZaloChatId(chatId, customers[0].phone);
+    return `Đã hủy liên kết Zalo khỏi số điện thoại ${unlinked.phone}. Điểm thưởng của bạn vẫn được bảo lưu (${unlinked.totalPoints} điểm).`;
+  }
+
+  const lines = customers.map((c, idx) => `${idx + 1}. ${c.phone} (${c.totalPoints} điểm)`);
+  return [
+    `Zalo của bạn đang liên kết ${customers.length} SĐT:`,
+    ...lines,
+    'Gửi "huylienket <SĐT>" để hủy riêng 1 số, hoặc "huylienket tatca" để hủy tất cả.',
+  ].join('\n');
 }
 
 /**
@@ -552,6 +683,35 @@ async function handleUnlinkCommand(chatId) {
 export async function handleZaloUpdate(payload) {
   const incoming = extractIncomingMessage(payload);
   if (!incoming) {
+    const unsupported = extractUnsupportedMessage(payload);
+    if (unsupported) {
+      const hintText = [
+        '⚠️ Zalo vừa chuyển tin nhắn của bạn thành danh thiếp hoặc định dạng bot chưa đọc được.',
+        'Để liên kết số điện thoại, vui lòng thêm chữ "lk" phía trước:',
+        '• Ví dụ: lk 0901234567',
+        '• Hoặc kèm mã OTP: lk 0901234567 123456',
+        '',
+        'Gửi 0 hoặc "menu" để xem các lệnh hỗ trợ.',
+      ].join('\n');
+
+      if (zaloBotClient.isZaloBotConfigured()) {
+        try {
+          await zaloBotClient.sendMessage(unsupported.chatId, hintText);
+        } catch (error) {
+          console.error(
+            `[sales-service] Không gửi được hướng dẫn Zalo tới chat ${unsupported.chatId}:`,
+            error.message,
+          );
+        }
+      }
+
+      return {
+        handled: true,
+        command: 'unsupported_hint',
+        chatId: unsupported.chatId,
+      };
+    }
+
     return { handled: false, reason: 'ignored_event' };
   }
 
@@ -590,16 +750,19 @@ export async function handleZaloUpdate(payload) {
       });
       break;
     case 'points':
-      replyText = await handlePointsCommand(incoming.chatId);
+      replyText = await handlePointsCommand(incoming.chatId, command.phone);
       break;
     case 'history':
-      replyText = await handleHistoryCommand(incoming.chatId);
+      replyText = await handleHistoryCommand(incoming.chatId, command.phone);
       break;
     case 'list':
       replyText = await handleListCommand(incoming.chatId);
       break;
     case 'unlink':
-      replyText = await handleUnlinkCommand(incoming.chatId);
+      replyText = await handleUnlinkCommand(incoming.chatId, {
+        phone: command.phone,
+        all: command.all,
+      });
       break;
     default:
       replyText = [

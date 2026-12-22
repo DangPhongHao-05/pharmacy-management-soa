@@ -56,6 +56,8 @@ Script dùng `IF NOT EXISTS` / `DROP CONSTRAINT IF EXISTS` nên **chạy lại n
   trùng điểm khi webhook PayOS gọi lặp), và hai cột `customer_id`, `customer_phone` trên `sales`.
 - Migration `004_zalo_link_otp.sql` bổ sung bảng `zalo_link_otps` lưu mã OTP 6 số có thời hạn
   và giới hạn số lần thử sai để chống người khác cướp liên kết SĐT trên Zalo Bot.
+- Migration `005_zalo_multi_phone.sql` gỡ ràng buộc `UNIQUE` trên `customers.zalo_chat_id` để
+  1 tài khoản Zalo có thể liên kết nhiều SĐT (mỗi SĐT vẫn chỉ gắn với tối đa 1 Zalo).
 
 ## Trạng thái môi trường hiện tại
 

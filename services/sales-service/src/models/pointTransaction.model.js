@@ -100,6 +100,29 @@ export async function findByCustomerId(customerId, pagination = {}, client = poo
 }
 
 /**
+ * Lịch sử điểm gộp của nhiều khách hàng (mới nhất trước).
+ *
+ * @param {string[]} customerIds
+ * @param {{ limit?: number, offset?: number }} [pagination]
+ * @param {import('pg').PoolClient | import('pg').Pool} [client]
+ */
+export async function findByCustomerIds(customerIds, pagination = {}, client = pool) {
+  if (!Array.isArray(customerIds) || customerIds.length === 0) {
+    return [];
+  }
+  const { limit, offset } = normalizePagination(pagination);
+  const { rows } = await client.query(
+    `SELECT ${COLUMNS}
+       FROM point_transactions
+      WHERE customer_id = ANY($1::uuid[])
+      ORDER BY created_at DESC
+      LIMIT $2 OFFSET $3`,
+    [customerIds, limit, offset],
+  );
+  return rows.map(mapTransaction);
+}
+
+/**
  * @param {string} customerId
  * @param {import('pg').PoolClient | import('pg').Pool} [client]
  * @returns {Promise<number>}

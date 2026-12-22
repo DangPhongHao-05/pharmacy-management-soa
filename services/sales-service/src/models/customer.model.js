@@ -176,9 +176,10 @@ export async function linkZaloChatId(id, { zaloChatId, fullName = null }, client
 }
 
 /**
- * Huỷ liên kết Zalo chat_id khỏi khách hàng.
+ * Huỷ liên kết toàn bộ SĐT đang gắn với một Zalo chat_id.
  * @param {string} zaloChatId
  * @param {import('pg').PoolClient | import('pg').Pool} [client]
+ * @returns {Promise<object[]>}
  */
 export async function unlinkZaloChatId(zaloChatId, client = pool) {
   const { rows } = await client.query(
@@ -187,6 +188,24 @@ export async function unlinkZaloChatId(zaloChatId, client = pool) {
       WHERE zalo_chat_id = $1
       RETURNING ${COLUMNS}`,
     [zaloChatId],
+  );
+  return rows.map(mapCustomer);
+}
+
+/**
+ * Huỷ liên kết một SĐT cụ thể khỏi Zalo chat_id.
+ * @param {string} zaloChatId
+ * @param {string} phone
+ * @param {import('pg').PoolClient | import('pg').Pool} [client]
+ */
+export async function unlinkPhoneForZaloChatId(zaloChatId, phone, client = pool) {
+  const { rows } = await client.query(
+    `UPDATE customers
+        SET zalo_chat_id = NULL
+      WHERE zalo_chat_id = $1
+        AND phone = $2
+      RETURNING ${COLUMNS}`,
+    [zaloChatId, phone],
   );
   return mapCustomer(rows[0]);
 }

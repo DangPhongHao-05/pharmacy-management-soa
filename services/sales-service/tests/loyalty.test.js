@@ -7,6 +7,7 @@ process.env.SOA_PHARMACY_MANAGEMENT_SALES_SUPABASE_URL ??=
 const { calculateEarnedPoints, formatVnd } = await import('../src/utils/loyalty.js');
 const {
   extractIncomingMessage,
+  extractUnsupportedMessage,
   parseBotCommand,
   verifyZaloWebhookSecret,
 } = await import('../src/services/zaloBot.service.js');
@@ -76,17 +77,53 @@ test('extractIncomingMessage: bỏ qua tin nhắn từ bot hoặc không phải 
   assert.equal(extractIncomingMessage(null), null);
 });
 
+test('extractUnsupportedMessage: bắt sự kiện message.unsupported.received (danh thiếp Zalo)', () => {
+  assert.deepEqual(
+    extractUnsupportedMessage({
+      event_name: 'message.unsupported.received',
+      message: { chat: { id: 'chat-789' }, from: { id: 'user-789', is_bot: false } },
+    }),
+    { chatId: 'chat-789', eventName: 'message.unsupported.received' },
+  );
+
+  assert.deepEqual(
+    extractUnsupportedMessage({
+      ok: true,
+      result: {
+        event_name: 'message.unsupported.received',
+        sender: { id: 'sender-1' },
+      },
+    }),
+    { chatId: 'sender-1', eventName: 'message.unsupported.received' },
+  );
+
+  assert.equal(
+    extractUnsupportedMessage({
+      event_name: 'message.image.received',
+      message: { chat: { id: 'c1' }, from: { id: 'u1', is_bot: false } },
+    }),
+    null,
+  );
+  assert.equal(
+    extractUnsupportedMessage({
+      event_name: 'message.unsupported.received',
+      message: { chat: { id: 'c1' }, from: { id: 'u1', is_bot: true } },
+    }),
+    null,
+  );
+});
+
 test('parseBotCommand: nhận diện đầy đủ lệnh', () => {
   assert.deepEqual(parseBotCommand('/start'), { type: 'help' });
   assert.deepEqual(parseBotCommand('Xin chào'), { type: 'help' });
   assert.deepEqual(parseBotCommand('menu'), { type: 'help' });
   assert.deepEqual(parseBotCommand('/menu'), { type: 'help' });
   assert.deepEqual(parseBotCommand('0'), { type: 'help' });
-  assert.deepEqual(parseBotCommand('1'), { type: 'points' });
-  assert.deepEqual(parseBotCommand('2'), { type: 'history' });
+  assert.deepEqual(parseBotCommand('1'), { type: 'points', phone: null });
+  assert.deepEqual(parseBotCommand('2'), { type: 'history', phone: null });
   assert.deepEqual(parseBotCommand('3'), { type: 'list' });
   assert.deepEqual(parseBotCommand('4'), { type: 'link_guide' });
-  assert.deepEqual(parseBotCommand('5'), { type: 'unlink' });
+  assert.deepEqual(parseBotCommand('5'), { type: 'unlink', phone: null, all: false });
   assert.deepEqual(parseBotCommand('090 123 4567'), {
     type: 'link',
     phone: '0901234567',
@@ -97,14 +134,32 @@ test('parseBotCommand: nhận diện đầy đủ lệnh', () => {
     phone: '0901234567',
     fullName: 'Tran Van B',
   });
+  assert.deepEqual(parseBotCommand('lk 0901234567'), {
+    type: 'link',
+    phone: '0901234567',
+    fullName: null,
+  });
+  assert.deepEqual(parseBotCommand('/lk 0901234567 Nguyen A'), {
+    type: 'link',
+    phone: '0901234567',
+    fullName: 'Nguyen A',
+  });
+  assert.deepEqual(parseBotCommand('lk 0901234567 123456'), {
+    type: 'link_with_otp',
+    phone: '0901234567',
+    otp: '123456',
+    fullName: null,
+  });
   assert.deepEqual(parseBotCommand('/dk 0912345678'), {
     type: 'link',
     phone: '0912345678',
     fullName: null,
   });
-  assert.deepEqual(parseBotCommand('diem'), { type: 'points' });
-  assert.deepEqual(parseBotCommand('/diem'), { type: 'points' });
-  assert.deepEqual(parseBotCommand('lịch sử'), { type: 'history' });
+  assert.deepEqual(parseBotCommand('diem'), { type: 'points', phone: null });
+  assert.deepEqual(parseBotCommand('/diem'), { type: 'points', phone: null });
+  assert.deepEqual(parseBotCommand('diem 0901234567'), { type: 'points', phone: '0901234567' });
+  assert.deepEqual(parseBotCommand('lịch sử'), { type: 'history', phone: null });
+  assert.deepEqual(parseBotCommand('lichsu 0901234567'), { type: 'history', phone: '0901234567' });
   assert.deepEqual(parseBotCommand('list'), { type: 'list' });
   assert.deepEqual(parseBotCommand('/list'), { type: 'list' });
   assert.deepEqual(parseBotCommand('danh sách'), { type: 'list' });
@@ -123,7 +178,17 @@ test('parseBotCommand: nhận diện đầy đủ lệnh', () => {
     otp: '123456',
     fullName: null,
   });
-  assert.deepEqual(parseBotCommand('/huylienket'), { type: 'unlink' });
+  assert.deepEqual(parseBotCommand('/huylienket'), { type: 'unlink', phone: null, all: false });
+  assert.deepEqual(parseBotCommand('huylienket 0901234567'), {
+    type: 'unlink',
+    phone: '0901234567',
+    all: false,
+  });
+  assert.deepEqual(parseBotCommand('huylienket tatca'), {
+    type: 'unlink',
+    phone: null,
+    all: true,
+  });
   assert.deepEqual(parseBotCommand('abc xyz'), { type: 'unknown' });
 });
 

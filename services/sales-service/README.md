@@ -215,8 +215,9 @@ curl http://localhost:3000/api/sales/101/invoice -H "x-user-id: 7"
   - `webhook` (khuyến nghị production): đăng ký `POST <PUBLIC_URL>/api/webhooks/zalo` qua `setWebhook` kèm `secret_token` = `ZALO_WEBHOOK_SECRET`.
   - `polling` (dev/local): tự kéo tin nhắn bằng `getUpdates` khi server chạy (không dùng đồng thời với webhook).
   - `off`: chỉ gửi thông báo chủ động khi cộng/trừ điểm, không lắng nghe tin đến.
-- Các lệnh Zalo Bot hỗ trợ: gửi trực tiếp SĐT để tạo yêu cầu OTP (hoặc `lienket 0901234567 123456`), gửi mã 6 số (`123456` / `otp 123456`) để xác nhận liên kết, `list`, `diem`, `lichsu`, `huylienket`, `help`.
+- Các lệnh Zalo Bot hỗ trợ: gửi `lk <SĐT>` (hoặc `lienket <SĐT>`, `dk <SĐT>`, hoặc gửi thẳng SĐT nếu Zalo không tự đổi thành danh thiếp) để tạo yêu cầu OTP, gửi `lk <SĐT> <OTP>` hoặc mã 6 số (`123456` / `otp 123456`) để xác nhận liên kết, `list`, `diem [SĐT]`, `lichsu [SĐT]`, `huylienket <SĐT|tatca>`, `menu`/`help` (hoặc số `0`–`5`).
 - Bảo mật liên kết Zalo bằng OTP 6 số (migration `004_zalo_link_otp.sql`): mặc định hiệu lực `ZALO_OTP_TTL_SECONDS=300` (5 phút), tối đa `ZALO_OTP_MAX_ATTEMPTS=5` lần nhập sai. Nhân viên xem/cấp OTP qua `GET/POST /api/customers/:customerId/zalo-otp`.
+- Migration `005_zalo_multi_phone.sql` cho phép **1 tài khoản Zalo liên kết nhiều SĐT** (mỗi SĐT vẫn chỉ gắn với tối đa 1 Zalo).
 
 ## Mã lỗi
 
