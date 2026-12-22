@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { env } from '../config/env.js';
-import { UnauthorizedError } from '../errors/AppError.js';
+import { ForbiddenError, UnauthorizedError } from '../errors/AppError.js';
 
 /**
  * Xác thực người dùng cho các API nghiệp vụ.
@@ -9,10 +9,22 @@ import { UnauthorizedError } from '../errors/AppError.js';
  * `sub` là userId. Service này xác minh chữ ký bằng node:crypto để tránh thêm dependency.
  *
  * Khi chưa cấu hình JWT_SIGNER_KEY (môi trường dev), middleware chấp nhận header
- * `x-user-id`. Xem docs/report/ để biết lý do và phạm vi áp dụng.
+ * `x-user-id` (và `x-user-role` do Gateway gắn xuống).
  */
 
 let warnedAboutFallback = false;
+
+/**
+ * Chuẩn hoá tên role (ví dụ: "ROLE_MANAGER" → "MANAGER").
+ * @param {unknown} raw
+ * @returns {string | null}
+ */
+export function normalizeRole(raw) {
+  if (raw === undefined || raw === null) return null;
+  const text = String(raw).trim().toUpperCase();
+  if (!text) return null;
+  return text.startsWith('ROLE_') ? text.slice(5) : text;
+}
 
 function verifyAccessToken(token) {
   const parts = token.split('.');
@@ -56,7 +68,11 @@ function verifyAccessToken(token) {
     throw new UnauthorizedError('Access token thiếu userId hợp lệ (claim "sub").');
   }
 
-  return { id: userId, username: claims.username ?? null };
+  return {
+    id: userId,
+    username: claims.username ?? null,
+    role: normalizeRole(claims.role ?? claims.scope ?? null),
+  };
 }
 
 /**
@@ -71,7 +87,11 @@ export function requireUser(req, _res, next) {
       if (scheme?.toLowerCase() !== 'bearer' || !token) {
         throw new UnauthorizedError('Thiếu access token (Authorization: Bearer ...).');
       }
-      req.user = verifyAccessToken(token);
+      const tokenUser = verifyAccessToken(token);
+      req.user = {
+        ...tokenUser,
+        role: tokenUser.role ?? normalizeRole(req.get('x-user-role')),
+      };
       return next();
     }
 
@@ -94,9 +114,36 @@ export function requireUser(req, _res, next) {
       );
     }
 
-    req.user = { id: userId, username: null };
+    const roleHeader = normalizeRole(req.get('x-user-role'));
+    req.user = {
+      id: userId,
+      username: req.get('x-user-username') ?? null,
+      // Trong dev nếu không truyền x-user-role thì mặc định MANAGER để script smoke cũ không gãy.
+      role: roleHeader ?? 'MANAGER',
+    };
     return next();
   } catch (error) {
     return next(error);
   }
+}
+
+/**
+ * Kiểm tra vai trò người dùng (phải đặt sau `requireUser`).
+ * @param {...string} allowedRoles
+ * @returns {import('express').RequestHandler}
+ */
+export function requireRole(...allowedRoles) {
+  const allowed = new Set(allowedRoles.map((r) => normalizeRole(r)).filter(Boolean));
+
+  return (req, _res, next) => {
+    const userRole = normalizeRole(req.user?.role);
+    if (!userRole || !allowed.has(userRole)) {
+      return next(
+        new ForbiddenError('Bạn không có quyền thực hiện thao tác này.', {
+          requiredRoles: Array.from(allowed),
+        }),
+      );
+    }
+    return next();
+  };
 }

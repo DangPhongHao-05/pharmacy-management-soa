@@ -1,5 +1,6 @@
 
 using Core_Service.DTOs;
+using Core_Service.Filters;
 using Core_Service.Interfaces.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -36,6 +37,7 @@ public class UnitConversionController : ControllerBase
     // POST: api/unitconversion
     // Thêm đơn vị quy đổi
     [HttpPost]
+    [RequireManager]
     public async Task<IActionResult> Create([FromBody] UnitConversionDTO dto)
     {
         try
@@ -64,6 +66,7 @@ public class UnitConversionController : ControllerBase
     // PUT: api/unitconversion/1
     // Cập nhật đơn vị quy đổi
     [HttpPut("{id:long}")]
+    [RequireManager]
     public async Task<IActionResult> Update(long id, [FromBody] UnitConversionDTO dto)
     {
         try
@@ -92,6 +95,7 @@ public class UnitConversionController : ControllerBase
     // DELETE: api/unitconversion/1
     // Xóa đơn vị quy đổi
     [HttpDelete("{id:long}")]
+    [RequireManager]
     public async Task<IActionResult> Delete(long id)
     {
         try

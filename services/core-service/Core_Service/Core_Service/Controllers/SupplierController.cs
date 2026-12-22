@@ -1,5 +1,6 @@
 //Đây là nơi tiếp nhận các request HTTP từ Postman hoặc frontend.
 using Core_Service.DTOs;
+using Core_Service.Filters;
 using Core_Service.Interfaces.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -45,6 +46,7 @@ public class SupplierController : ControllerBase
 
     // POST: api/supplier
     [HttpPost]
+    [RequireManager]
     public async Task<IActionResult> Create(
         [FromBody] SupplierDTO dto)
     {
@@ -64,6 +66,7 @@ public class SupplierController : ControllerBase
 
     // PUT: api/supplier/1
     [HttpPut("{id:long}")]
+    [RequireManager]
     public async Task<IActionResult> Update(
         long id,
         [FromBody] SupplierDTO dto)
@@ -88,6 +91,7 @@ public class SupplierController : ControllerBase
 
     // DELETE: api/supplier/1
     [HttpDelete("{id:long}")]
+    [RequireManager]
     public async Task<IActionResult> Delete(long id)
     {
         try

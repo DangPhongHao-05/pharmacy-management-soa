@@ -13,6 +13,8 @@ import {
   Spinner,
   TextField,
 } from "@/components/ui";
+import { useAuth } from "@/features/auth/context/AuthContext";
+import { isManagerRole } from "@/features/auth/utils/roles";
 import { coreApi } from "../api/coreApi";
 import type {
   ImportReceipt,
@@ -37,6 +39,8 @@ interface DraftLine {
 
 export function ImportsView() {
   const pushToast = useToast();
+  const { user } = useAuth();
+  const isManager = isManagerRole(user?.role);
   const [receipts, setReceipts] = useState<ImportReceipt[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [medicines, setMedicines] = useState<MedicineCatalog[]>([]);
@@ -534,14 +538,18 @@ export function ImportsView() {
           detail &&
           (detail.status === "PENDING" ? (
             <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <Button
-                variant="danger-text"
-                size="sm"
-                icon="delete"
-                onClick={() => setDeleteTarget(detail)}
-              >
-                Xóa nháp
-              </Button>
+              {isManager ? (
+                <Button
+                  variant="danger-text"
+                  size="sm"
+                  icon="delete"
+                  onClick={() => setDeleteTarget(detail)}
+                >
+                  Xóa nháp
+                </Button>
+              ) : (
+                <span />
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="outlined"
@@ -551,14 +559,16 @@ export function ImportsView() {
                 >
                   Chỉnh sửa
                 </Button>
-                <Button
-                  variant="filled"
-                  size="sm"
-                  icon="check"
-                  onClick={() => setConfirmTarget(detail)}
-                >
-                  Xác nhận nhập kho
-                </Button>
+                {isManager && (
+                  <Button
+                    variant="filled"
+                    size="sm"
+                    icon="check"
+                    onClick={() => setConfirmTarget(detail)}
+                  >
+                    Xác nhận nhập kho
+                  </Button>
+                )}
               </div>
             </div>
           ) : (

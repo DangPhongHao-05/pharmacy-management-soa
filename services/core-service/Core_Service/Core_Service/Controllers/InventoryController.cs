@@ -1,4 +1,5 @@
 using Core_Service.DTOs;
+using Core_Service.Filters;
 using Core_Service.Interfaces.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -52,14 +53,14 @@ namespace Core_Service.Controllers
         // T3.4: Kiểm kê điều chỉnh kho (ADJUST) hoặc Thu hồi/Hủy hàng (RECALL)
         // POST: api/inventory/adjustments
         [HttpPost("adjustments")]
+        [RequireManager]
         public async Task<IActionResult> AdjustOrRecallStock([FromBody] StockAdjustmentRequestDto request)
         {
-            // Lấy userId từ Claims (tạm fallback về 1 nếu chưa gắn JWT Auth)
-            long userId = 1;
-            var userIdClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-            if (long.TryParse(userIdClaim, out var parsedId))
+            var userIdClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                ?? Request.Headers["X-User-Id"].FirstOrDefault();
+            if (!long.TryParse(userIdClaim, out var userId) || userId <= 0)
             {
-                userId = parsedId;
+                return Unauthorized(new { code = "UNAUTHORIZED", message = "Thiếu danh tính người dùng (header X-User-Id)." });
             }
 
             var result = await _inventoryService.AdjustOrRecallBatchAsync(request, userId);

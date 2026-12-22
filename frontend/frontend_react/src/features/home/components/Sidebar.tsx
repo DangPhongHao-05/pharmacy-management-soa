@@ -22,6 +22,7 @@ interface SidebarProps {
   onOpenMobileMenu: () => void;
   onNavigate: (path: SidebarRoute) => void;
   alertCount?: number;
+  isManager?: boolean;
 }
 
 export function Sidebar({
@@ -31,6 +32,7 @@ export function Sidebar({
   onOpenMobileMenu,
   onNavigate,
   alertCount = 0,
+  isManager = false,
 }: SidebarProps) {
   useEffect(() => {
     if (!isOpen) return;
@@ -81,8 +83,16 @@ export function Sidebar({
       title: "Quản trị",
       items: [
         { path: "/suppliers", label: "Nhà cung cấp", icon: "domain" },
-        { path: "/employees", label: "Nhân viên", icon: "group" },
-        { path: "/reports", label: "Thống kê & Báo cáo", icon: "analytics" },
+        ...(isManager
+          ? [
+              { path: "/employees" as SidebarRoute, label: "Nhân viên", icon: "group" },
+              {
+                path: "/reports" as SidebarRoute,
+                label: "Thống kê & Báo cáo",
+                icon: "analytics",
+              },
+            ]
+          : []),
       ],
     },
   ];

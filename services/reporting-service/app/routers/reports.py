@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.clients.base import extract_forward_headers
 from app.clients.core_client import CoreClient
@@ -12,7 +12,33 @@ from app.schemas.report import (
 )
 from app.services.report_service import ReportService
 
-router = APIRouter(prefix="/api/report", tags=["Reports"])
+
+def require_manager(request: Request) -> None:
+    settings: Settings = getattr(request.app.state, "settings", None) or get_settings()
+    raw_role = request.headers.get("x-user-role")
+    if raw_role is not None and raw_role.strip() != "":
+        normalized = raw_role.strip().upper()
+        if normalized.startswith("ROLE_"):
+            normalized = normalized[5:]
+        if normalized != "MANAGER":
+            raise HTTPException(
+                status_code=403,
+                detail="Bạn không có quyền xem báo cáo (yêu cầu quyền MANAGER).",
+            )
+        return
+
+    if not settings.allow_dev_user_fallback:
+        raise HTTPException(
+            status_code=403,
+            detail="Bạn không có quyền xem báo cáo (yêu cầu quyền MANAGER).",
+        )
+
+
+router = APIRouter(
+    prefix="/api/report",
+    tags=["Reports"],
+    dependencies=[Depends(require_manager)],
+)
 
 
 def get_report_service(request: Request) -> ReportService:

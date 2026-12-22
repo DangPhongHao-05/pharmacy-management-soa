@@ -454,3 +454,29 @@ async def test_core_client_raises_upstream_error_on_timeout() -> None:
 
     assert exc_info.value.status_code == 504
     assert exc_info.value.service_name == "core-service"
+
+
+@pytest.mark.asyncio
+async def test_reports_require_manager_role() -> None:
+    settings = _make_settings(REPORT_ALLOW_DEV_USER_FALLBACK=False)
+    core = FakeCoreClient(stocks=[{"medicineId": 1}], expiring=[], low_stock=[])
+    sales = FakeSalesClient()
+    app = create_app(settings)
+    app.dependency_overrides[get_report_service] = lambda: ReportService(core, sales, settings)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        staff_res = await client.get(
+            "/api/report/inventory",
+            headers={"X-User-Role": "STAFF"},
+        )
+        assert staff_res.status_code == 403
+
+        no_role_res = await client.get("/api/report/inventory")
+        assert no_role_res.status_code == 403
+
+        manager_res = await client.get(
+            "/api/report/inventory",
+            headers={"X-User-Role": "ROLE_MANAGER"},
+        )
+        assert manager_res.status_code == 200

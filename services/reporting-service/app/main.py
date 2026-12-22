@@ -28,6 +28,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version="1.0.0",
         lifespan=lifespan,
     )
+    app.state.settings = app_settings
 
     app.add_middleware(
         CORSMiddleware,

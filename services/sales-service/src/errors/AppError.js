@@ -44,6 +44,13 @@ export class UnauthorizedError extends AppError {
   }
 }
 
+/** 403 — không đủ quyền thực hiện thao tác. */
+export class ForbiddenError extends AppError {
+  constructor(message, details) {
+    super(message, { statusCode: 403, code: 'FORBIDDEN', details });
+  }
+}
+
 /** 502 — Core Service lỗi hoặc không phản hồi. */
 export class UpstreamError extends AppError {
   constructor(message, { code = 'UPSTREAM_UNAVAILABLE', details } = {}) {
