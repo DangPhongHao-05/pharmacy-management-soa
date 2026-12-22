@@ -4,8 +4,8 @@ services:
       context: ./gateway/PharmacyManagement-Eureka
       dockerfile: Dockerfile
     container_name: pharmacy-eureka-server
-    ports:
-      - "8761:8761"
+    expose:
+      - "8761"
     environment:
       EUREKA_INSTANCE_HOSTNAME: eureka-server
     healthcheck:
@@ -22,8 +22,8 @@ services:
     build:
       context: ./services/auth-service/PharmacyManagement-Auth
       dockerfile: Dockerfile
-    ports:
-      - "8100-8102:8100"
+    expose:
+      - "8100"
     env_file:
       - ./services/auth-service/PharmacyManagement-Auth/.env
     environment:
@@ -48,9 +48,9 @@ services:
       context: ./services/core-service/Core_Service/Core_Service
       dockerfile: Dockerfile
     container_name: pharmacy-core-service
-    ports:
-      - "8200:8200"
-      - "5001:5001"
+    expose:
+      - "8200"
+      - "5001"
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8200 && exec 3<>/dev/tcp/127.0.0.1/5001"]
       interval: 10s
@@ -66,8 +66,8 @@ services:
       context: ./services/sales-service
       dockerfile: Dockerfile
     container_name: pharmacy-sales-service
-    ports:
-      - "8300:8300"
+    expose:
+      - "8300"
     env_file:
       - ./services/sales-service/.env
     environment:
@@ -92,12 +92,13 @@ services:
       context: ./services/reporting-service
       dockerfile: Dockerfile
     container_name: pharmacy-reporting-service
-    ports:
-      - "8400:8400"
+    expose:
+      - "8400"
     environment:
       SOA_PHARMACY_MANAGEMENT_REPORT_PORT: 8400
       SOA_PHARMACY_MANAGEMENT_REPORT_CORE_SERVICE_URL: http://core-service:8200
       SOA_PHARMACY_MANAGEMENT_REPORT_SALES_SERVICE_URL: http://sales-service:8300
+      REPORT_ALLOW_DEV_USER_FALLBACK: "false"
     depends_on:
       - core-service
       - sales-service

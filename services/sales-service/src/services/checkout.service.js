@@ -1,6 +1,7 @@
 import { withTransaction } from '../config/db.js';
 import { env } from '../config/env.js';
-import { ConflictError, ValidationError } from '../errors/AppError.js';
+import { ConflictError, ForbiddenError, ValidationError } from '../errors/AppError.js';
+import { toCents } from '../utils/money.js';
 import * as SaleModel from '../models/sale.model.js';
 import * as SaleDetailModel from '../models/saleDetail.model.js';
 import * as CustomerModel from '../models/customer.model.js';
@@ -78,7 +79,7 @@ async function assertStockAvailable(items) {
     }
   }
 
-  return batchesByMedicine;
+  return { batchesByMedicine, batchById };
 }
 
 /**
@@ -103,20 +104,62 @@ async function resolveMedicineNames(items) {
 }
 
 /**
- * @param {{ items: Array<object>, discountCents: number, creatorUserId: number, customerPhone?: string|null, customerName?: string|null }} payload
+ * Bảo đảm nhân viên (STAFF) không tự sửa đơn giá bán khác giá niêm yết.
+ * @param {Array<object>} items
+ * @param {Array<object>} medicines danh sách thuốc từ Core Service
+ */
+export function assertStaffUnitPrices(items, medicines) {
+  const salePriceById = new Map(
+    medicines.map((m) => [Number(m.id ?? m.medicineId), Number(m.salePrice ?? 0)]),
+  );
+
+  for (const item of items) {
+    const basePrice = salePriceById.get(item.medicineId);
+    if (!Number.isFinite(basePrice) || basePrice <= 0) continue;
+
+    const expectedUnitPriceCents = toCents(basePrice, 'salePrice') * item.conversionFactor;
+    if (item.unitPriceCents !== expectedUnitPriceCents) {
+      throw new ForbiddenError('Chỉ Quản lý (MANAGER) mới được sửa đơn giá bán.', {
+        medicineId: item.medicineId,
+      });
+    }
+  }
+}
+
+/**
+ * @param {{ items: Array<object>, discountCents: number, creatorUserId: number, creatorRole?: string|null, customerPhone?: string|null, customerName?: string|null }} payload
  * @returns {Promise<{ sale: object, details: object[], invoice: object|null, loyalty?: object|null }>} tiền tính bằng cent
  */
 export async function createSale({
   items,
   discountCents,
   creatorUserId,
+  creatorRole = null,
   customerPhone = null,
   customerName = null,
 }) {
-  const pricedItems = await resolveMedicineNames(items);
+  let pricedItems = await resolveMedicineNames(items);
 
   if (env.stockPrecheck) {
-    await assertStockAvailable(pricedItems);
+    const { batchById } = await assertStockAvailable(pricedItems);
+
+    if (creatorRole && creatorRole !== 'MANAGER') {
+      const medicines = await coreService.listMedicines();
+      assertStaffUnitPrices(pricedItems, medicines);
+    }
+
+    pricedItems = pricedItems.map((item) => {
+      const batch = batchById.get(item.batchId);
+      const rawCost = Number(batch?.unitCost ?? 0);
+      const unitCostCents =
+        Number.isFinite(rawCost) && rawCost > 0 ? toCents(rawCost, 'unitCost') : 0;
+      return { ...item, unitCostCents };
+    });
+  } else {
+    pricedItems = pricedItems.map((item) => ({
+      ...item,
+      unitCostCents: item.unitCostCents ?? 0,
+    }));
   }
 
   const subtotalCents = pricedItems.reduce(

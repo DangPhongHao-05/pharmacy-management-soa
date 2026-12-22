@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Switch, UICard, UICardHeader, useToast } from "@/components/lg";
-import { Badge, Button, Modal, PageHeader, TextField } from "@/components/ui";
+import { Badge, Button, EmptyState, Modal, PageHeader, TextField } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
 import { useAuth } from "@/features/auth/context/AuthContext";
+import { isManagerRole } from "@/features/auth/utils/roles";
 import { AuthApi } from "@/features/auth/api/AuthApi";
 import { ProfileView } from "@/features/auth/components/ProfileView";
 import { coreApi } from "@/features/pharmacy/api/coreApi";
@@ -73,6 +74,7 @@ function loadPharmacySettings(): PharmacyLocalSettings {
 
 function HomePage() {
   const { user, signout } = useAuth();
+  const isManager = isManagerRole(user?.role);
   const { isDark, setTheme, toggleTheme } = useTheme();
   const pushToast = useToast();
   const location = useLocation();
@@ -194,6 +196,7 @@ function HomePage() {
         onOpenMobileMenu={() => setIsSidebarOpen(true)}
         onNavigate={handleNavigate}
         alertCount={alertCount}
+        isManager={isManager}
       />
 
       {/* Main Content Column */}
@@ -222,8 +225,40 @@ function HomePage() {
               <AlertsView onCountChange={setAlertCountOverride} />
             )}
             {currentPath === "/suppliers" && <SuppliersView />}
-            {currentPath === "/employees" && <EmployeesView />}
-            {currentPath === "/reports" && <ReportsView />}
+            {currentPath === "/employees" &&
+              (isManager ? (
+                <EmployeesView />
+              ) : (
+                <UICard>
+                  <EmptyState
+                    icon="admin_panel_settings"
+                    title="Không có quyền truy cập"
+                    description="Chức năng quản lý nhân viên chỉ dành cho Quản lý (MANAGER)."
+                    actions={
+                      <Button variant="filled" size="sm" onClick={() => navigate("/")}>
+                        Về tổng quan
+                      </Button>
+                    }
+                  />
+                </UICard>
+              ))}
+            {currentPath === "/reports" &&
+              (isManager ? (
+                <ReportsView />
+              ) : (
+                <UICard>
+                  <EmptyState
+                    icon="admin_panel_settings"
+                    title="Không có quyền truy cập"
+                    description="Báo cáo doanh thu và thống kê chỉ dành cho Quản lý (MANAGER)."
+                    actions={
+                      <Button variant="filled" size="sm" onClick={() => navigate("/")}>
+                        Về tổng quan
+                      </Button>
+                    }
+                  />
+                </UICard>
+              ))}
 
             {currentPath === "/profile" && (
               <ProfileView
@@ -370,6 +405,7 @@ function HomePage() {
         isDark={isDark}
         onToggleTheme={toggleTheme}
         alertCount={alertCount}
+        isManager={isManager}
       />
 
       {/* Edit Pharmacy Modal */}

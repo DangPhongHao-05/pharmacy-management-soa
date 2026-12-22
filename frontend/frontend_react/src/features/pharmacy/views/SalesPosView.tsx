@@ -19,6 +19,8 @@ import {
   Spinner,
   TextField,
 } from "@/components/ui";
+import { useAuth } from "@/features/auth/context/AuthContext";
+import { isManagerRole } from "@/features/auth/utils/roles";
 import { coreApi } from "../api/coreApi";
 import { salesApi } from "../api/salesApi";
 import type {
@@ -62,6 +64,8 @@ const PAYMENT_METHODS: Array<{ value: PaymentMethod; label: string }> = [
 
 export function SalesPosView() {
   const pushToast = useToast();
+  const { user } = useAuth();
+  const isManager = isManagerRole(user?.role);
   const [tab, setTab] = useState<"pos" | "history">("pos");
 
   // Catalog & cart
@@ -248,7 +252,10 @@ export function SalesPosView() {
     const unitObj = pickerUnits.find((u) => u.unitName === selUnitName);
     const factor = unitObj?.factor ?? 1;
     const qty = Number(selQty);
-    const price = Number(selPrice);
+    const basePrice = priceMap.get(pickingMed.medicineId) ?? pickingMed.salePrice ?? 5000;
+    const price = isManager
+      ? Number(selPrice)
+      : (basePrice > 0 ? basePrice : 5000) * factor;
     if (!Number.isInteger(qty) || qty <= 0) {
       pushToast({
         title: "Số lượng phải là số nguyên dương",
@@ -1273,6 +1280,12 @@ export function SalesPosView() {
                 label="Đơn giá (VNĐ)"
                 type="number"
                 min={1}
+                disabled={!isManager}
+                supportingText={
+                  !isManager
+                    ? "Giá niêm yết theo hệ thống (chỉ Quản lý được sửa)."
+                    : undefined
+                }
                 value={selPrice}
                 onChange={(e) => setSelPrice(e.target.value)}
               />

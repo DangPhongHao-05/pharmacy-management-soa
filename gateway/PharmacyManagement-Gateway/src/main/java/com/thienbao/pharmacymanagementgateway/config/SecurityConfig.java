@@ -59,7 +59,7 @@ public class SecurityConfig {
 						/// AuthController
 
 						.requestMatchers(HttpMethod.POST, "/api/auth/signin").permitAll()
-						.requestMatchers(HttpMethod.POST, "/api/auth/signup").permitAll()
+						.requestMatchers(HttpMethod.POST, "/api/auth/signup").authenticated()
 						.requestMatchers(HttpMethod.POST, "/api/auth/signout").authenticated()
 						.requestMatchers(HttpMethod.POST, "/api/auth/refresh").permitAll()
 
@@ -76,14 +76,20 @@ public class SecurityConfig {
 
 						.requestMatchers(HttpMethod.GET, "/api/auth/google/callback").permitAll()
 						.requestMatchers(HttpMethod.GET, "/api/auth/mezon/callback").permitAll()
+						.requestMatchers(HttpMethod.GET, "/api/auth/instance").permitAll()
 
-						/// Public
+						/// Sales webhooks & PayOS return/cancel pages (public)
+
+						.requestMatchers(HttpMethod.POST, "/api/sale/webhooks/payos").permitAll()
+						.requestMatchers(HttpMethod.POST, "/api/sale/webhooks/zalo").permitAll()
+						.requestMatchers(HttpMethod.GET, "/api/sale/payos/return").permitAll()
+						.requestMatchers(HttpMethod.GET, "/api/sale/payos/cancel").permitAll()
+
+						/// Public & Health
 
 						.requestMatchers("/api/public/**").permitAll()
-
-						// test
-						.requestMatchers("/**").permitAll()
-						//.requestMatchers("/api/documents/**").permitAll()
+						.requestMatchers(HttpMethod.GET, "/health").permitAll()
+						.requestMatchers(HttpMethod.GET, "/api/report/health").permitAll()
 
 						// actuator
 						.requestMatchers("/actuator/**").permitAll()

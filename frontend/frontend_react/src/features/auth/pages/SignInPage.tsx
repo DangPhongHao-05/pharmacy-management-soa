@@ -1,5 +1,5 @@
 import { useState, type SyntheticEvent } from "react";
-import { useNavigate, useLocation, Navigate, Link } from "react-router";
+import { useNavigate, useLocation, Navigate } from "react-router";
 import { UICard } from "@/components/lg";
 import { useTheme } from "../../../hooks/useTheme";
 import { useAuth } from "../context/AuthContext";
@@ -330,13 +330,7 @@ function SignInPage() {
               </form>
 
               <div className="border-t border-hairline pt-4 text-center text-ui-callout text-ink-2">
-                Chưa có tài khoản?{" "}
-                <Link
-                  to="/signup"
-                  className="font-medium text-accent-strong hover:underline"
-                >
-                  Đăng ký ngay
-                </Link>
+                Tài khoản mới do Quản lý (MANAGER) cấp phát trong mục Nhân viên.
               </div>
             </div>
           </UICard>

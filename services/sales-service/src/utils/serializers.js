@@ -38,6 +38,8 @@ export function saleDetailToApi(detail) {
     quantityBase: detail.quantityBase,
     unitPrice: fromCents(detail.unitPriceCents),
     lineTotal: fromCents(detail.lineTotalCents),
+    unitCost: fromCents(detail.unitCostCents ?? 0),
+    totalCost: fromCents(detail.totalCostCents ?? 0),
   };
 }
 

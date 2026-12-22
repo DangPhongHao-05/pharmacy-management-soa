@@ -3,7 +3,7 @@ import { parseDbAmount, toDbAmount } from '../utils/money.js';
 
 const COLUMNS =
   'id, sale_id, medicine_id, batch_id, medicine_name, medicine_unit_id, unit_name, ' +
-  'conversion_factor, quantity, quantity_base, unit_price, line_total';
+  'conversion_factor, quantity, quantity_base, unit_price, line_total, unit_cost, total_cost';
 
 function mapDetail(row) {
   if (!row) return null;
@@ -20,6 +20,8 @@ function mapDetail(row) {
     quantityBase: Number(row.quantity_base),
     unitPriceCents: parseDbAmount(row.unit_price),
     lineTotalCents: parseDbAmount(row.line_total),
+    unitCostCents: parseDbAmount(row.unit_cost ?? 0),
+    totalCostCents: parseDbAmount(row.total_cost ?? 0),
   };
 }
 
@@ -69,20 +71,22 @@ export async function createMany(saleId, items, client = pool) {
   const unitPrices = items.map((item) => toDbAmount(item.unitPriceCents));
   // LineTotal = Quantity × UnitPrice (srs §6.1)
   const lineTotals = items.map((item) => toDbAmount(item.unitPriceCents * item.quantity));
+  const unitCosts = items.map((item) => toDbAmount(item.unitCostCents ?? 0));
+  const totalCosts = items.map((item) => toDbAmount((item.unitCostCents ?? 0) * item.quantityBase));
 
   const { rows } = await client.query(
     `INSERT INTO sale_details (
        sale_id, medicine_id, batch_id, medicine_name, medicine_unit_id, unit_name,
-       conversion_factor, quantity, quantity_base, unit_price, line_total
+       conversion_factor, quantity, quantity_base, unit_price, line_total, unit_cost, total_cost
      )
      SELECT $1, medicine_id, batch_id, medicine_name, medicine_unit_id, unit_name,
-            conversion_factor, quantity, quantity_base, unit_price, line_total
+            conversion_factor, quantity, quantity_base, unit_price, line_total, unit_cost, total_cost
        FROM UNNEST(
          $2::bigint[], $3::bigint[], $4::text[], $5::bigint[], $6::text[], $7::integer[],
-         $8::integer[], $9::integer[], $10::numeric[], $11::numeric[]
+         $8::integer[], $9::integer[], $10::numeric[], $11::numeric[], $12::numeric[], $13::numeric[]
        ) AS t(
          medicine_id, batch_id, medicine_name, medicine_unit_id, unit_name,
-         conversion_factor, quantity, quantity_base, unit_price, line_total
+         conversion_factor, quantity, quantity_base, unit_price, line_total, unit_cost, total_cost
        )
      RETURNING ${COLUMNS}`,
     [
@@ -97,6 +101,8 @@ export async function createMany(saleId, items, client = pool) {
       quantityBases,
       unitPrices,
       lineTotals,
+      unitCosts,
+      totalCosts,
     ],
   );
 

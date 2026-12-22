@@ -19,6 +19,8 @@ import {
   Spinner,
   TextField,
 } from "@/components/ui";
+import { useAuth } from "@/features/auth/context/AuthContext";
+import { isManagerRole } from "@/features/auth/utils/roles";
 import { coreApi } from "../api/coreApi";
 import type {
   BatchDetail,
@@ -31,6 +33,8 @@ import { formatDate, formatDateTime, formatVnd, getErrorMessage } from "../utils
 
 export function MedicinesView() {
   const pushToast = useToast();
+  const { user } = useAuth();
+  const isManager = isManagerRole(user?.role);
   const [tab, setTab] = useState<"medicines" | "categories" | "movements">(
     "medicines"
   );
@@ -309,7 +313,7 @@ export function MedicinesView() {
             >
               Làm mới
             </Button>
-            {tab === "medicines" && (
+            {isManager && tab === "medicines" && (
               <Button
                 variant="filled"
                 size="sm"
@@ -326,7 +330,7 @@ export function MedicinesView() {
                 Thêm thuốc
               </Button>
             )}
-            {tab === "categories" && (
+            {isManager && tab === "categories" && (
               <Button
                 variant="filled"
                 size="sm"
@@ -495,47 +499,51 @@ export function MedicinesView() {
                                 title="Quy đổi đơn vị"
                                 onClick={() => openUnits(m)}
                               />
-                              <IconButton
-                                icon="edit"
-                                size="sm"
-                                ariaLabel="Sửa thuốc"
-                                title="Sửa thuốc"
-                                onClick={() => {
-                                  setEditingMed(m);
-                                  setMedCatId(
-                                    String(
-                                      m.categoryId ?? categories[0]?.id ?? ""
-                                    )
-                                  );
-                                  setMedName(m.medicineName);
-                                  setMedBaseUnit(m.baseUnit);
-                                  setMedPrice(String(m.salePrice ?? 0));
-                                  setMedModalOpen(true);
-                                }}
-                              />
-                              <Button
-                                variant="text"
-                                size="sm"
-                                onClick={async () => {
-                                  try {
-                                    await coreApi.toggleMedicineStatus(
-                                      m.medicineId
-                                    );
-                                    pushToast({
-                                      title: "Đã đổi trạng thái thuốc",
-                                      tone: "success",
-                                    });
-                                    loadMedicines();
-                                  } catch (err) {
-                                    pushToast({
-                                      title: getErrorMessage(err),
-                                      tone: "danger",
-                                    });
-                                  }
-                                }}
-                              >
-                                {m.status === "ACTIVE" ? "Ngừng" : "Mở bán"}
-                              </Button>
+                              {isManager && (
+                                <>
+                                  <IconButton
+                                    icon="edit"
+                                    size="sm"
+                                    ariaLabel="Sửa thuốc"
+                                    title="Sửa thuốc"
+                                    onClick={() => {
+                                      setEditingMed(m);
+                                      setMedCatId(
+                                        String(
+                                          m.categoryId ?? categories[0]?.id ?? ""
+                                        )
+                                      );
+                                      setMedName(m.medicineName);
+                                      setMedBaseUnit(m.baseUnit);
+                                      setMedPrice(String(m.salePrice ?? 0));
+                                      setMedModalOpen(true);
+                                    }}
+                                  />
+                                  <Button
+                                    variant="text"
+                                    size="sm"
+                                    onClick={async () => {
+                                      try {
+                                        await coreApi.toggleMedicineStatus(
+                                          m.medicineId
+                                        );
+                                        pushToast({
+                                          title: "Đã đổi trạng thái thuốc",
+                                          tone: "success",
+                                        });
+                                        loadMedicines();
+                                      } catch (err) {
+                                        pushToast({
+                                          title: getErrorMessage(err),
+                                          tone: "danger",
+                                        });
+                                      }
+                                    }}
+                                  >
+                                    {m.status === "ACTIVE" ? "Ngừng" : "Mở bán"}
+                                  </Button>
+                                </>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -590,21 +598,23 @@ export function MedicinesView() {
                           ariaLabel="Quy đổi đơn vị"
                           onClick={() => openUnits(m)}
                         />
-                        <IconButton
-                          icon="edit"
-                          size="sm"
-                          ariaLabel="Sửa thuốc"
-                          onClick={() => {
-                            setEditingMed(m);
-                            setMedCatId(
-                              String(m.categoryId ?? categories[0]?.id ?? "")
-                            );
-                            setMedName(m.medicineName);
-                            setMedBaseUnit(m.baseUnit);
-                            setMedPrice(String(m.salePrice ?? 0));
-                            setMedModalOpen(true);
-                          }}
-                        />
+                        {isManager && (
+                          <IconButton
+                            icon="edit"
+                            size="sm"
+                            ariaLabel="Sửa thuốc"
+                            onClick={() => {
+                              setEditingMed(m);
+                              setMedCatId(
+                                String(m.categoryId ?? categories[0]?.id ?? "")
+                              );
+                              setMedName(m.medicineName);
+                              setMedBaseUnit(m.baseUnit);
+                              setMedPrice(String(m.salePrice ?? 0));
+                              setMedModalOpen(true);
+                            }}
+                          />
+                        )}
                       </div>
                     </article>
                   ))}
@@ -635,9 +645,11 @@ export function MedicinesView() {
                       <th scope="col">ID</th>
                       <th scope="col">Tên Danh Mục</th>
                       <th scope="col">Slug</th>
-                      <th scope="col" data-align="end">
-                        Thao Tác
-                      </th>
+                      {isManager && (
+                        <th scope="col" data-align="end">
+                          Thao Tác
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
@@ -650,28 +662,30 @@ export function MedicinesView() {
                             {c.slug}
                           </Badge>
                         </td>
-                        <td data-align="end">
-                          <div className="inline-flex items-center gap-1">
-                            <IconButton
-                              icon="edit"
-                              size="sm"
-                              ariaLabel="Sửa danh mục"
-                              onClick={() => {
-                                setEditingCat(c);
-                                setCatName(c.name);
-                                setCatSlug(c.slug);
-                                setCatModalOpen(true);
-                              }}
-                            />
-                            <IconButton
-                              icon="delete"
-                              size="sm"
-                              ariaLabel="Xóa danh mục"
-                              onClick={() => setDeletingCat(c)}
-                              className="text-danger-text hover:bg-danger/[0.12]"
-                            />
-                          </div>
-                        </td>
+                        {isManager && (
+                          <td data-align="end">
+                            <div className="inline-flex items-center gap-1">
+                              <IconButton
+                                icon="edit"
+                                size="sm"
+                                ariaLabel="Sửa danh mục"
+                                onClick={() => {
+                                  setEditingCat(c);
+                                  setCatName(c.name);
+                                  setCatSlug(c.slug);
+                                  setCatModalOpen(true);
+                                }}
+                              />
+                              <IconButton
+                                icon="delete"
+                                size="sm"
+                                ariaLabel="Xóa danh mục"
+                                onClick={() => setDeletingCat(c)}
+                                className="text-danger-text hover:bg-danger/[0.12]"
+                              />
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -690,26 +704,28 @@ export function MedicinesView() {
                         {c.slug}
                       </Badge>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <IconButton
-                        icon="edit"
-                        size="sm"
-                        ariaLabel="Sửa danh mục"
-                        onClick={() => {
-                          setEditingCat(c);
-                          setCatName(c.name);
-                          setCatSlug(c.slug);
-                          setCatModalOpen(true);
-                        }}
-                      />
-                      <IconButton
-                        icon="delete"
-                        size="sm"
-                        ariaLabel="Xóa danh mục"
-                        onClick={() => setDeletingCat(c)}
-                        className="text-danger-text hover:bg-danger/[0.12]"
-                      />
-                    </div>
+                    {isManager && (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <IconButton
+                          icon="edit"
+                          size="sm"
+                          ariaLabel="Sửa danh mục"
+                          onClick={() => {
+                            setEditingCat(c);
+                            setCatName(c.name);
+                            setCatSlug(c.slug);
+                            setCatModalOpen(true);
+                          }}
+                        />
+                        <IconButton
+                          icon="delete"
+                          size="sm"
+                          ariaLabel="Xóa danh mục"
+                          onClick={() => setDeletingCat(c)}
+                          className="text-danger-text hover:bg-danger/[0.12]"
+                        />
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1103,18 +1119,20 @@ export function MedicinesView() {
                       {batchMed?.baseUnit}
                     </p>
                   </div>
-                  <Button
-                    variant="outlined"
-                    size="sm"
-                    onClick={() => {
-                      setAdjustBatch(b);
-                      setAdjType("ADJUST");
-                      setAdjQty("0");
-                      setAdjReason("");
-                    }}
-                  >
-                    Điều chỉnh
-                  </Button>
+                  {isManager && (
+                    <Button
+                      variant="outlined"
+                      size="sm"
+                      onClick={() => {
+                        setAdjustBatch(b);
+                        setAdjType("ADJUST");
+                        setAdjQty("0");
+                        setAdjReason("");
+                      }}
+                    >
+                      Điều chỉnh
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -1238,94 +1256,98 @@ export function MedicinesView() {
                         1 {u.unitName} = {u.factor} {unitMed.baseUnit}
                       </p>
                     </div>
-                    <div className="inline-flex gap-1">
-                      <IconButton
-                        icon="edit"
-                        size="sm"
-                        ariaLabel="Sửa"
-                        onClick={() => {
-                          setUnitEditingId(u.id);
-                          setUnitName(u.unitName);
-                          setUnitFactor(String(u.factor));
-                        }}
-                      />
-                      <IconButton
-                        icon="delete"
-                        size="sm"
-                        ariaLabel="Xóa"
-                        className="text-danger-text hover:bg-danger/[0.12]"
-                        onClick={async () => {
-                          try {
-                            await coreApi.deleteUnitConversion(u.id);
-                            setUnits(
-                              await coreApi.getUnitConversions(
-                                unitMed.medicineId
-                              )
-                            );
-                          } catch (err) {
-                            pushToast({
-                              title: getErrorMessage(err),
-                              tone: "danger",
-                            });
-                          }
-                        }}
-                      />
-                    </div>
+                    {isManager && (
+                      <div className="inline-flex gap-1">
+                        <IconButton
+                          icon="edit"
+                          size="sm"
+                          ariaLabel="Sửa"
+                          onClick={() => {
+                            setUnitEditingId(u.id);
+                            setUnitName(u.unitName);
+                            setUnitFactor(String(u.factor));
+                          }}
+                        />
+                        <IconButton
+                          icon="delete"
+                          size="sm"
+                          ariaLabel="Xóa"
+                          className="text-danger-text hover:bg-danger/[0.12]"
+                          onClick={async () => {
+                            try {
+                              await coreApi.deleteUnitConversion(u.id);
+                              setUnits(
+                                await coreApi.getUnitConversions(
+                                  unitMed.medicineId
+                                )
+                              );
+                            } catch (err) {
+                              pushToast({
+                                title: getErrorMessage(err),
+                                tone: "danger",
+                              });
+                            }
+                          }}
+                        />
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
 
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="min-w-[140px] flex-1">
-                <TextField
-                  label={unitEditingId ? "Sửa tên đơn vị" : "Tên đơn vị mới"}
-                  placeholder="Vỉ / Hộp"
-                  value={unitName}
-                  onChange={(e) => setUnitName(e.target.value)}
-                />
-              </div>
-              <div className="w-24">
-                <TextField
-                  label="Hệ số"
-                  type="number"
-                  min={1}
-                  value={unitFactor}
-                  onChange={(e) => setUnitFactor(e.target.value)}
-                />
-              </div>
-              <Button
-                variant="filled"
-                onClick={async () => {
-                  if (!unitName.trim() || Number(unitFactor) <= 0) return;
-                  try {
-                    if (unitEditingId) {
-                      await coreApi.updateUnitConversion(unitEditingId, {
-                        medicineId: unitMed.medicineId,
-                        unitName: unitName.trim(),
-                        factor: Number(unitFactor),
-                      });
-                    } else {
-                      await coreApi.createUnitConversion({
-                        medicineId: unitMed.medicineId,
-                        unitName: unitName.trim(),
-                        factor: Number(unitFactor),
-                      });
+            {isManager && (
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="min-w-[140px] flex-1">
+                  <TextField
+                    label={unitEditingId ? "Sửa tên đơn vị" : "Tên đơn vị mới"}
+                    placeholder="Vỉ / Hộp"
+                    value={unitName}
+                    onChange={(e) => setUnitName(e.target.value)}
+                  />
+                </div>
+                <div className="w-24">
+                  <TextField
+                    label="Hệ số"
+                    type="number"
+                    min={1}
+                    value={unitFactor}
+                    onChange={(e) => setUnitFactor(e.target.value)}
+                  />
+                </div>
+                <Button
+                  variant="filled"
+                  onClick={async () => {
+                    if (!unitName.trim() || Number(unitFactor) <= 0) return;
+                    try {
+                      if (unitEditingId) {
+                        await coreApi.updateUnitConversion(unitEditingId, {
+                          medicineId: unitMed.medicineId,
+                          unitName: unitName.trim(),
+                          factor: Number(unitFactor),
+                        });
+                      } else {
+                        await coreApi.createUnitConversion({
+                          medicineId: unitMed.medicineId,
+                          unitName: unitName.trim(),
+                          factor: Number(unitFactor),
+                        });
+                      }
+                      setUnitEditingId(null);
+                      setUnitName("");
+                      setUnitFactor("10");
+                      setUnits(
+                        await coreApi.getUnitConversions(unitMed.medicineId)
+                      );
+                    } catch (err) {
+                      pushToast({ title: getErrorMessage(err), tone: "danger" });
                     }
-                    setUnitEditingId(null);
-                    setUnitName("");
-                    setUnitFactor("10");
-                    setUnits(
-                      await coreApi.getUnitConversions(unitMed.medicineId)
-                    );
-                  } catch (err) {
-                    pushToast({ title: getErrorMessage(err), tone: "danger" });
-                  }
-                }}
-              >
-                {unitEditingId ? "Lưu" : "Thêm"}
-              </Button>
-            </div>
+                  }}
+                >
+                  {unitEditingId ? "Lưu" : "Thêm"}
+                </Button>
+              </div>
+            )}
 
             {units.length > 0 && (
               <div className="space-y-2 border-t border-hairline pt-3">

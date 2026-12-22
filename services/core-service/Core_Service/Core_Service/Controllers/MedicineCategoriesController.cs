@@ -1,4 +1,5 @@
 using Core_Service.DTOs;
+using Core_Service.Filters;
 using Core_Service.Interfaces.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -32,6 +33,7 @@ public class MedicineCategoriesController : ControllerBase
     }
 
     [HttpPost]
+    [RequireManager]
     public async Task<IActionResult> Create([FromBody] MedicineCategoryDTO dto)
     {
         try
@@ -46,6 +48,7 @@ public class MedicineCategoriesController : ControllerBase
     }
 
     [HttpPut("{id:long}")]
+    [RequireManager]
     public async Task<IActionResult> Update(long id, [FromBody] MedicineCategoryDTO dto)
     {
         try
@@ -62,6 +65,7 @@ public class MedicineCategoriesController : ControllerBase
     }
 
     [HttpDelete("{id:long}")]
+    [RequireManager]
     public async Task<IActionResult> Delete(long id)
     {
         try

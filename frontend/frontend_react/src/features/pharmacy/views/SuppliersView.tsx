@@ -10,12 +10,16 @@ import {
   Spinner,
   TextField,
 } from "@/components/ui";
+import { useAuth } from "@/features/auth/context/AuthContext";
+import { isManagerRole } from "@/features/auth/utils/roles";
 import { coreApi } from "../api/coreApi";
 import type { Supplier } from "../types/pharmacy";
 import { getErrorMessage } from "../utils/format";
 
 export function SuppliersView() {
   const pushToast = useToast();
+  const { user } = useAuth();
+  const isManager = isManagerRole(user?.role);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -99,20 +103,22 @@ export function SuppliersView() {
             <Button variant="outlined" size="sm" icon="refresh" onClick={load}>
               Làm mới
             </Button>
-            <Button
-              variant="filled"
-              size="sm"
-              icon="add"
-              onClick={() => {
-                setEditing(null);
-                setName("");
-                setPhone("");
-                setAddress("");
-                setModalOpen(true);
-              }}
-            >
-              Thêm nhà cung cấp
-            </Button>
+            {isManager && (
+              <Button
+                variant="filled"
+                size="sm"
+                icon="add"
+                onClick={() => {
+                  setEditing(null);
+                  setName("");
+                  setPhone("");
+                  setAddress("");
+                  setModalOpen(true);
+                }}
+              >
+                Thêm nhà cung cấp
+              </Button>
+            )}
           </>
         }
       />
@@ -165,9 +171,11 @@ export function SuppliersView() {
                     <th scope="col">Tên Nhà Cung Cấp</th>
                     <th scope="col">Số Điện Thoại</th>
                     <th scope="col">Địa Chỉ</th>
-                    <th scope="col" data-align="end">
-                      Thao Tác
-                    </th>
+                    {isManager && (
+                      <th scope="col" data-align="end">
+                        Thao Tác
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -181,29 +189,31 @@ export function SuppliersView() {
                       <td className="max-w-xs truncate text-ink-2">
                         {s.address || "-"}
                       </td>
-                      <td data-align="end">
-                        <div className="inline-flex items-center gap-1">
-                          <IconButton
-                            icon="edit"
-                            size="sm"
-                            ariaLabel="Sửa nhà cung cấp"
-                            onClick={() => {
-                              setEditing(s);
-                              setName(s.name);
-                              setPhone(s.phone || "");
-                              setAddress(s.address || "");
-                              setModalOpen(true);
-                            }}
-                          />
-                          <IconButton
-                            icon="delete"
-                            size="sm"
-                            ariaLabel="Xóa nhà cung cấp"
-                            onClick={() => setDeleting(s)}
-                            className="text-danger-text hover:bg-danger/[0.12]"
-                          />
-                        </div>
-                      </td>
+                      {isManager && (
+                        <td data-align="end">
+                          <div className="inline-flex items-center gap-1">
+                            <IconButton
+                              icon="edit"
+                              size="sm"
+                              ariaLabel="Sửa nhà cung cấp"
+                              onClick={() => {
+                                setEditing(s);
+                                setName(s.name);
+                                setPhone(s.phone || "");
+                                setAddress(s.address || "");
+                                setModalOpen(true);
+                              }}
+                            />
+                            <IconButton
+                              icon="delete"
+                              size="sm"
+                              ariaLabel="Xóa nhà cung cấp"
+                              onClick={() => setDeleting(s)}
+                              className="text-danger-text hover:bg-danger/[0.12]"
+                            />
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -222,27 +232,29 @@ export function SuppliersView() {
                         {s.phone ? ` · ${s.phone}` : ""}
                       </p>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <IconButton
-                        icon="edit"
-                        size="sm"
-                        ariaLabel="Sửa nhà cung cấp"
-                        onClick={() => {
-                          setEditing(s);
-                          setName(s.name);
-                          setPhone(s.phone || "");
-                          setAddress(s.address || "");
-                          setModalOpen(true);
-                        }}
-                      />
-                      <IconButton
-                        icon="delete"
-                        size="sm"
-                        ariaLabel="Xóa nhà cung cấp"
-                        onClick={() => setDeleting(s)}
-                        className="text-danger-text hover:bg-danger/[0.12]"
-                      />
-                    </div>
+                    {isManager && (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <IconButton
+                          icon="edit"
+                          size="sm"
+                          ariaLabel="Sửa nhà cung cấp"
+                          onClick={() => {
+                            setEditing(s);
+                            setName(s.name);
+                            setPhone(s.phone || "");
+                            setAddress(s.address || "");
+                            setModalOpen(true);
+                          }}
+                        />
+                        <IconButton
+                          icon="delete"
+                          size="sm"
+                          ariaLabel="Xóa nhà cung cấp"
+                          onClick={() => setDeleting(s)}
+                          className="text-danger-text hover:bg-danger/[0.12]"
+                        />
+                      </div>
+                    )}
                   </div>
                   {s.address && (
                     <p className="text-ui-callout text-ink-2">{s.address}</p>

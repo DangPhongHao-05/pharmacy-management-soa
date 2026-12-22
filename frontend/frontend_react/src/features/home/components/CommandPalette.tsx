@@ -19,6 +19,7 @@ interface CommandPaletteProps {
   isDark: boolean;
   onToggleTheme: () => void;
   alertCount?: number;
+  isManager?: boolean;
 }
 
 const GROUP_LABELS: Record<CommandItem["group"], string> = {
@@ -33,6 +34,7 @@ export function CommandPalette({
   isDark,
   onToggleTheme,
   alertCount = 0,
+  isManager = false,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -134,22 +136,26 @@ export function CommandPalette({
         icon: "domain",
         onSelect: () => onNavigate("/suppliers"),
       },
-      {
-        id: "nav-employees",
-        group: "navigation",
-        label: "Nhân viên",
-        description: "Quản lý tài khoản và phân quyền nhân sự",
-        icon: "group",
-        onSelect: () => onNavigate("/employees"),
-      },
-      {
-        id: "nav-reports",
-        group: "navigation",
-        label: "Thống kê & Báo cáo",
-        description: "Doanh thu theo ngày, thuốc bán chạy và tồn kho",
-        icon: "analytics",
-        onSelect: () => onNavigate("/reports"),
-      },
+      ...(isManager
+        ? [
+            {
+              id: "nav-employees",
+              group: "navigation" as const,
+              label: "Nhân viên",
+              description: "Quản lý tài khoản và phân quyền nhân sự",
+              icon: "group",
+              onSelect: () => onNavigate("/employees"),
+            },
+            {
+              id: "nav-reports",
+              group: "navigation" as const,
+              label: "Thống kê & Báo cáo",
+              description: "Doanh thu theo ngày, thuốc bán chạy và tồn kho",
+              icon: "analytics",
+              onSelect: () => onNavigate("/reports"),
+            },
+          ]
+        : []),
       {
         id: "nav-profile",
         group: "navigation",
@@ -169,7 +175,7 @@ export function CommandPalette({
     ];
 
     return [...actionItems, ...navItems];
-  }, [isDark, alertCount, onNavigate, onToggleTheme]);
+  }, [isDark, alertCount, isManager, onNavigate, onToggleTheme]);
 
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();

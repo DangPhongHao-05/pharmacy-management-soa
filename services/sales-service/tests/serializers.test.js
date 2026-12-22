@@ -34,7 +34,7 @@ test('saleToApi: cent → VND và giữ nguyên trạng thái', () => {
   assert.equal(api.customerPhone, null);
 });
 
-test('saleDetailToApi: trả cả đơn vị bán và số lượng cơ sở', () => {
+test('saleDetailToApi: trả cả đơn vị bán, số lượng cơ sở và giá vốn', () => {
   const api = saleDetailToApi({
     id: 1,
     saleId: 101,
@@ -48,6 +48,8 @@ test('saleDetailToApi: trả cả đơn vị bán và số lượng cơ sở', (
     quantityBase: 20,
     unitPriceCents: 15000000,
     lineTotalCents: 30000000,
+    unitCostCents: 1000000,
+    totalCostCents: 20000000,
   });
 
   assert.equal(api.quantity, 2);
@@ -55,6 +57,8 @@ test('saleDetailToApi: trả cả đơn vị bán và số lượng cơ sở', (
   assert.equal(api.conversionFactor, 10);
   assert.equal(api.unitPrice, 150000);
   assert.equal(api.lineTotal, 300000);
+  assert.equal(api.unitCost, 10000);
+  assert.equal(api.totalCost, 200000);
 });
 
 test('paymentToApi: tiền mặt có tiền thối, không có reference', () => {

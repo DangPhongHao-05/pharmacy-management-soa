@@ -9,6 +9,9 @@ namespace Core_Service.DTOs
         public int TotalQuantity { get; set; }
         public int AvailableQuantity { get; set; } // Tổng tồn các lô chưa hết hạn
         public int ExpiredQuantity { get; set; }   // Tổng tồn các lô đã hết hạn
+        public decimal InventoryValue { get; set; }
+        public decimal AvailableInventoryValue { get; set; }
+        public decimal ExpiredInventoryValue { get; set; }
     }
 
     public class BatchDetailDto
@@ -19,6 +22,7 @@ namespace Core_Service.DTOs
         public int Quantity { get; set; }
         public bool IsExpired { get; set; }
         public int DaysUntilExpiry { get; set; }
+        public decimal UnitCost { get; set; }
     }
 
     public class ExpiryAlertBatchDto
@@ -32,6 +36,8 @@ namespace Core_Service.DTOs
         public int Quantity { get; set; }
         public int DaysUntilExpiry { get; set; }
         public string AlertLevel { get; set; } = string.Empty; // "EXPIRED", "WITHIN_30_DAYS", "WITHIN_60_DAYS", "WITHIN_90_DAYS"
+        public decimal UnitCost { get; set; }
+        public decimal StockValue { get; set; }
     }
 
     public class LowStockAlertDto
@@ -75,6 +81,8 @@ namespace Core_Service.DTOs
         public long? ReferenceId { get; set; } // ID phiếu nhập hoặc ID hóa đơn bán (nếu có)
         public long CreatedBy { get; set; }
         public DateTime CreatedAt { get; set; }
+        public decimal UnitCost { get; set; }
+        public decimal TotalCostValue { get; set; }
     }
 
     public class DeductStockRequestDto

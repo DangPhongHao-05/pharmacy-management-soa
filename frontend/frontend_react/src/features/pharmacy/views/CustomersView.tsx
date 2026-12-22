@@ -16,6 +16,8 @@ import {
   Spinner,
   TextField,
 } from "@/components/ui";
+import { useAuth } from "@/features/auth/context/AuthContext";
+import { isManagerRole } from "@/features/auth/utils/roles";
 import { salesApi } from "../api/salesApi";
 import type {
   CustomerLoyalty,
@@ -43,6 +45,8 @@ function getTxMeta(type: PointTransactionType): {
 
 export function CustomersView() {
   const pushToast = useToast();
+  const { user } = useAuth();
+  const isManager = isManagerRole(user?.role);
 
   // List state
   const [customers, setCustomers] = useState<CustomerLoyalty[]>([]);
@@ -446,17 +450,19 @@ export function CustomersView() {
                           >
                             Đổi điểm
                           </Button>
-                          <IconButton
-                            icon="edit"
-                            size="sm"
-                            ariaLabel="Điều chỉnh điểm"
-                            title="Điều chỉnh điểm thủ công"
-                            onClick={() => {
-                              setAdjustTarget(c);
-                              setAdjustDelta("");
-                              setAdjustNote("");
-                            }}
-                          />
+                          {isManager && (
+                            <IconButton
+                              icon="edit"
+                              size="sm"
+                              ariaLabel="Điều chỉnh điểm"
+                              title="Điều chỉnh điểm thủ công"
+                              onClick={() => {
+                                setAdjustTarget(c);
+                                setAdjustDelta("");
+                                setAdjustNote("");
+                              }}
+                            />
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -520,16 +526,18 @@ export function CustomersView() {
                     >
                       Đổi điểm
                     </Button>
-                    <IconButton
-                      icon="edit"
-                      size="sm"
-                      ariaLabel="Điều chỉnh điểm"
-                      onClick={() => {
-                        setAdjustTarget(c);
-                        setAdjustDelta("");
-                        setAdjustNote("");
-                      }}
-                    />
+                    {isManager && (
+                      <IconButton
+                        icon="edit"
+                        size="sm"
+                        ariaLabel="Điều chỉnh điểm"
+                        onClick={() => {
+                          setAdjustTarget(c);
+                          setAdjustDelta("");
+                          setAdjustNote("");
+                        }}
+                      />
+                    )}
                   </div>
                 </article>
               ))}
@@ -609,18 +617,20 @@ export function CustomersView() {
                   OTP Zalo
                 </Button>
               )}
-              <Button
-                variant="outlined"
-                size="sm"
-                icon="edit"
-                onClick={() => {
-                  setAdjustTarget(detailCustomer);
-                  setAdjustDelta("");
-                  setAdjustNote("");
-                }}
-              >
-                Điều chỉnh
-              </Button>
+              {isManager && (
+                <Button
+                  variant="outlined"
+                  size="sm"
+                  icon="edit"
+                  onClick={() => {
+                    setAdjustTarget(detailCustomer);
+                    setAdjustDelta("");
+                    setAdjustNote("");
+                  }}
+                >
+                  Điều chỉnh
+                </Button>
+              )}
               <Button
                 variant="filled"
                 size="sm"

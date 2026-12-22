@@ -2,10 +2,15 @@ import { HttpService } from "@/services/http/HttpService";
 import { coreApi } from "./coreApi";
 import { salesApi } from "./salesApi";
 import type {
+  InventoryAnalytics,
   InventoryReport,
+  LoyaltyAnalytics,
+  ProcurementAnalytics,
+  ProfitAnalytics,
   ReportHealthInfo,
   ReportSummary,
   RevenuePoint,
+  SalesAnalytics,
   TopMedicine,
 } from "../types/pharmacy";
 
@@ -42,6 +47,55 @@ export const reportingApi = {
     lowStockThreshold?: number;
   }): Promise<InventoryReport> {
     return HttpService.get<InventoryReport>("/api/report/inventory", { params });
+  },
+
+  getSalesAnalytics(params?: {
+    days?: number;
+    fromDate?: string;
+    toDate?: string;
+    completedOnly?: boolean;
+  }): Promise<SalesAnalytics> {
+    return HttpService.get<SalesAnalytics>("/api/report/sales-analytics", {
+      params,
+    });
+  },
+
+  getInventoryAnalytics(params?: {
+    expiringDays?: number;
+    lowStockThreshold?: number;
+    salesWindowDays?: number;
+  }): Promise<InventoryAnalytics> {
+    return HttpService.get<InventoryAnalytics>(
+      "/api/report/inventory-analytics",
+      { params }
+    );
+  },
+
+  getProcurementAnalytics(params?: {
+    days?: number;
+    fromDate?: string;
+    toDate?: string;
+  }): Promise<ProcurementAnalytics> {
+    return HttpService.get<ProcurementAnalytics>(
+      "/api/report/procurement-analytics",
+      { params }
+    );
+  },
+
+  getLoyaltyAnalytics(): Promise<LoyaltyAnalytics> {
+    return HttpService.get<LoyaltyAnalytics>("/api/report/loyalty-analytics");
+  },
+
+  getProfitAnalytics(params?: {
+    days?: number;
+    fromDate?: string;
+    toDate?: string;
+    completedOnly?: boolean;
+    expiringDays?: number;
+  }): Promise<ProfitAnalytics> {
+    return HttpService.get<ProfitAnalytics>("/api/report/profit-analytics", {
+      params,
+    });
   },
 
   async getSummaryWithFallback(options?: {

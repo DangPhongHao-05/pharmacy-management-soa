@@ -1,4 +1,5 @@
 using Core_Service.DTOs;
+using Core_Service.Filters;
 using Core_Service.Interfaces.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -34,6 +35,7 @@ public class MedicinesController : ControllerBase
     }
 
     [HttpPost]
+    [RequireManager]
     public async Task<IActionResult> Create([FromBody] MedicineDTO dto)
     {
         var medicine = await _service.CreateAsync(dto);
@@ -41,6 +43,7 @@ public class MedicinesController : ControllerBase
     }
 
     [HttpPut("{id:long}")]
+    [RequireManager]
     public async Task<IActionResult> Update(long id, [FromBody] MedicineDTO dto)
     {
         var medicine = await _service.UpdateAsync(id, dto);
@@ -50,6 +53,7 @@ public class MedicinesController : ControllerBase
     }
 
     [HttpPatch("{id:long}/toggle-status")]
+    [RequireManager]
     public async Task<IActionResult> ToggleStatus(long id)
     {
         var medicine = await _service.ToggleStatusAsync(id);

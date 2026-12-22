@@ -104,3 +104,48 @@ class SalesClient:
                 return await self.get_sale_detail(headers, sale_id)
 
         return list(await asyncio.gather(*(_fetch(sid) for sid in sale_ids)))
+
+    async def list_customers_all(
+        self,
+        headers: dict[str, str] | None = None,
+        max_pages: int = 20,
+    ) -> list[dict[str, Any]]:
+        collected: list[dict[str, Any]] = []
+        offset = 0
+
+        for _ in range(max_pages):
+            params: dict[str, Any] = {
+                "limit": SALES_PAGE_LIMIT,
+                "offset": offset,
+            }
+            url = f"{self._base_url}/api/sale/customers"
+            data = await request_json(
+                self._client,
+                "sales-service",
+                url,
+                headers=headers,
+                params=params,
+            )
+            if not isinstance(data, dict):
+                raise UpstreamServiceError(
+                    service_name="sales-service",
+                    status_code=502,
+                    detail="Expected JSON object from sales-service for /api/sale/customers.",
+                )
+
+            items = data.get("items")
+            if not isinstance(items, list):
+                raise UpstreamServiceError(
+                    service_name="sales-service",
+                    status_code=502,
+                    detail="Expected 'items' array from sales-service for /api/sale/customers.",
+                )
+
+            collected.extend(items)
+            total = int(data.get("total", len(collected)))
+
+            if len(items) < SALES_PAGE_LIMIT or len(collected) >= total:
+                break
+            offset += SALES_PAGE_LIMIT
+
+        return collected
