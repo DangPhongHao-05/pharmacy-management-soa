@@ -7,6 +7,8 @@ import {
   paymentToApi,
   invoiceToApi,
   paymentIntentToApi,
+  customerToApi,
+  pointTransactionToApi,
 } from '../src/utils/serializers.js';
 
 test('saleToApi: cent → VND và giữ nguyên trạng thái', () => {
@@ -28,6 +30,8 @@ test('saleToApi: cent → VND và giữ nguyên trạng thái', () => {
   assert.equal(api.totalPrice, 295000);
   assert.equal(api.status, 'COMPLETED');
   assert.equal(api.paymentStatus, 'PAID');
+  assert.equal(api.customerId, null);
+  assert.equal(api.customerPhone, null);
 });
 
 test('saleDetailToApi: trả cả đơn vị bán và số lượng cơ sở', () => {
@@ -110,4 +114,34 @@ test('serializer: null trả null', () => {
   assert.equal(saleDetailToApi(undefined), null);
   assert.equal(paymentToApi(null), null);
   assert.equal(invoiceToApi(null), null);
+  assert.equal(customerToApi(null), null);
+  assert.equal(pointTransactionToApi(null), null);
+});
+
+test('customerToApi & pointTransactionToApi: chuyển đổi đúng trường và tiền', () => {
+  const customer = customerToApi({
+    id: '550e8400-e29b-41d4-a716-446655440000',
+    phone: '0901234567',
+    fullName: 'Nguyễn Văn A',
+    zaloChatId: 'zalo-1',
+    totalPoints: 42,
+    createdAt: '2026-12-22T00:00:00.000Z',
+    updatedAt: '2026-12-22T00:00:00.000Z',
+  });
+  assert.equal(customer.zaloLinked, true);
+  assert.equal(customer.totalPoints, 42);
+
+  const tx = pointTransactionToApi({
+    id: '660e8400-e29b-41d4-a716-446655440000',
+    customerId: customer.id,
+    saleId: '101',
+    pointsChange: 29,
+    type: 'EARN',
+    orderAmountCents: 29500000,
+    note: 'Tích điểm hoá đơn #101',
+    createdAt: '2026-12-22T00:00:00.000Z',
+  });
+  assert.equal(tx.orderAmount, 295000);
+  assert.equal(tx.pointsChange, 29);
+  assert.equal(tx.type, 'EARN');
 });

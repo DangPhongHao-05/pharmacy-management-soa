@@ -3,6 +3,7 @@ import { env } from '../config/env.js';
 import { ConflictError, ValidationError } from '../errors/AppError.js';
 import * as SaleModel from '../models/sale.model.js';
 import * as SaleDetailModel from '../models/saleDetail.model.js';
+import * as CustomerModel from '../models/customer.model.js';
 import * as coreService from '../clients/coreService.client.js';
 import { settleSaleInTransaction } from './payment.service.js';
 
@@ -102,10 +103,16 @@ async function resolveMedicineNames(items) {
 }
 
 /**
- * @param {{ items: Array<object>, discountCents: number, creatorUserId: number }} payload
- * @returns {Promise<{ sale: object, details: object[] }>} tiền tính bằng cent
+ * @param {{ items: Array<object>, discountCents: number, creatorUserId: number, customerPhone?: string|null, customerName?: string|null }} payload
+ * @returns {Promise<{ sale: object, details: object[], invoice: object|null, loyalty?: object|null }>} tiền tính bằng cent
  */
-export async function createSale({ items, discountCents, creatorUserId }) {
+export async function createSale({
+  items,
+  discountCents,
+  creatorUserId,
+  customerPhone = null,
+  customerName = null,
+}) {
   const pricedItems = await resolveMedicineNames(items);
 
   if (env.stockPrecheck) {
@@ -126,8 +133,23 @@ export async function createSale({ items, discountCents, creatorUserId }) {
   const totalCents = subtotalCents - discountCents;
 
   return withTransaction(async (client) => {
+    let customer = null;
+    if (customerPhone) {
+      customer = await CustomerModel.findOrCreateByPhone(
+        { phone: customerPhone, fullName: customerName },
+        client,
+      );
+    }
+
     const sale = await SaleModel.create(
-      { subtotalCents, discountCents, totalCents, creatorUserId },
+      {
+        subtotalCents,
+        discountCents,
+        totalCents,
+        creatorUserId,
+        customerId: customer?.id ?? null,
+        customerPhone: customer?.phone ?? null,
+      },
       client,
     );
 
@@ -137,9 +159,14 @@ export async function createSale({ items, discountCents, creatorUserId }) {
     // nên chốt ngay: trừ tồn + phát hành hóa đơn, giữ bất biến Σ payments = total.
     if (totalCents === 0) {
       const settled = await settleSaleInTransaction(sale, creatorUserId, client);
-      return { sale: settled.sale, details, invoice: settled.invoice };
+      return {
+        sale: settled.sale,
+        details,
+        invoice: settled.invoice,
+        loyalty: settled.loyalty ?? null,
+      };
     }
 
-    return { sale, details, invoice: null };
+    return { sale, details, invoice: null, loyalty: null };
   });
 }

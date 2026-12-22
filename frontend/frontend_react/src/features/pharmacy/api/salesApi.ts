@@ -1,9 +1,17 @@
 import { HttpService } from "@/services/http/HttpService";
 import type {
+  CustomerDetail,
+  CustomerLoyalty,
+  CustomersPage,
+  CustomerZaloOtpResponse,
+  InvoiceInfo,
   InvoicePayload,
+  LoyaltyAwardSummary,
   PaymentMethod,
   PaymentRecord,
   PayosIntent,
+  PointTransaction,
+  PointTransactionsPage,
   SaleOrder,
   SalesPage,
 } from "../types/pharmacy";
@@ -36,6 +44,8 @@ export const salesApi = {
       unitPrice: number;
     }>;
     discountAmount?: number;
+    customerPhone?: string;
+    customerName?: string;
   }): Promise<SaleOrder> {
     return HttpService.post<SaleOrder>("/api/sale/sales", body);
   },
@@ -62,11 +72,18 @@ export const salesApi = {
       transactionReference?: string;
       cashReceived?: number;
     }
-  ): Promise<{ payment: PaymentRecord; sale: SaleOrder }> {
-    return HttpService.post<{ payment: PaymentRecord; sale: SaleOrder }>(
-      `/api/sale/sales/${saleId}/payments`,
-      body
-    );
+  ): Promise<{
+    payment: PaymentRecord;
+    sale: SaleOrder;
+    invoice?: InvoiceInfo | null;
+    loyalty?: LoyaltyAwardSummary | null;
+  }> {
+    return HttpService.post<{
+      payment: PaymentRecord;
+      sale: SaleOrder;
+      invoice?: InvoiceInfo | null;
+      loyalty?: LoyaltyAwardSummary | null;
+    }>(`/api/sale/sales/${saleId}/payments`, body);
   },
 
   createPayosPayment(saleId: number): Promise<PayosIntent> {
@@ -87,6 +104,74 @@ export const salesApi = {
     return HttpService.post<PayosIntent>(
       `/api/sale/sales/${saleId}/payments/payos/${intentId}/cancel`,
       cancellationReason ? { cancellationReason } : undefined
+    );
+  },
+
+  listCustomers(params?: {
+    limit?: number;
+    offset?: number;
+    phone?: string;
+    search?: string;
+  }): Promise<CustomersPage> {
+    return HttpService.get<CustomersPage>("/api/sale/customers", { params });
+  },
+
+  createCustomer(body: {
+    phone: string;
+    fullName?: string;
+  }): Promise<CustomerLoyalty> {
+    return HttpService.post<CustomerLoyalty>("/api/sale/customers", body);
+  },
+
+  getCustomer(
+    customerId: string,
+    params?: { limit?: number; offset?: number }
+  ): Promise<CustomerDetail> {
+    return HttpService.get<CustomerDetail>(
+      `/api/sale/customers/${customerId}`,
+      { params }
+    );
+  },
+
+  listCustomerPoints(
+    customerId: string,
+    params?: { limit?: number; offset?: number }
+  ): Promise<PointTransactionsPage> {
+    return HttpService.get<PointTransactionsPage>(
+      `/api/sale/customers/${customerId}/points`,
+      { params }
+    );
+  },
+
+  redeemCustomerPoints(
+    customerId: string,
+    body: { points: number; saleId?: number | string; note?: string }
+  ): Promise<{ customer: CustomerLoyalty; transaction: PointTransaction }> {
+    return HttpService.post<{
+      customer: CustomerLoyalty;
+      transaction: PointTransaction;
+    }>(`/api/sale/customers/${customerId}/points/redeem`, body);
+  },
+
+  adjustCustomerPoints(
+    customerId: string,
+    body: { pointsChange: number; note: string }
+  ): Promise<{ customer: CustomerLoyalty; transaction: PointTransaction }> {
+    return HttpService.post<{
+      customer: CustomerLoyalty;
+      transaction: PointTransaction;
+    }>(`/api/sale/customers/${customerId}/points/adjust`, body);
+  },
+
+  getCustomerZaloOtp(customerId: string): Promise<CustomerZaloOtpResponse> {
+    return HttpService.get<CustomerZaloOtpResponse>(
+      `/api/sale/customers/${customerId}/zalo-otp`
+    );
+  },
+
+  issueCustomerZaloOtp(customerId: string): Promise<CustomerZaloOtpResponse> {
+    return HttpService.post<CustomerZaloOtpResponse>(
+      `/api/sale/customers/${customerId}/zalo-otp`
     );
   },
 };

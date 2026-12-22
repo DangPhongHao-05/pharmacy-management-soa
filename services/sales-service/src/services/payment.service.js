@@ -12,6 +12,10 @@ import * as PaymentIntentModel from '../models/paymentIntent.model.js';
 import * as coreService from '../clients/coreService.client.js';
 import { issueInvoice } from './invoice.service.js';
 import { cancelActivePayosIntentForSale } from './payos.service.js';
+import {
+  awardPointsForSaleInTransaction,
+  notifyPointsEarned,
+} from './loyalty.service.js';
 
 /**
  * Chốt phiếu bán: trừ tồn kho theo lô (Core Service) rồi cập nhật COMPLETED + phát hành hóa đơn.
@@ -61,7 +65,10 @@ export async function settleSaleInTransaction(sale, userId, client) {
     client,
   );
 
-  return { sale: settledSale, invoice };
+  // Cộng điểm tích luỹ idempotent theo sale_id trong cùng transaction chốt đơn.
+  const loyalty = await awardPointsForSaleInTransaction(settledSale, client);
+
+  return { sale: settledSale, invoice, loyalty };
 }
 
 /**
@@ -164,7 +171,13 @@ export async function addPayment({ saleId, userId, payload, idempotencyKey }) {
 
       if (settlesSale) {
         const settled = await settleSaleInTransaction(sale, userId, client);
-        return { payment, sale: settled.sale, invoice: settled.invoice, idempotent: false };
+        return {
+          payment,
+          sale: settled.sale,
+          invoice: settled.invoice,
+          loyalty: settled.loyalty,
+          idempotent: false,
+        };
       }
 
       const updatedSale = await SaleModel.updateAfterPayment(
@@ -176,7 +189,7 @@ export async function addPayment({ saleId, userId, payload, idempotencyKey }) {
         client,
       );
 
-      return { payment, sale: updatedSale, invoice: null, idempotent: false };
+      return { payment, sale: updatedSale, invoice: null, loyalty: null, idempotent: false };
     });
 
     // D4: khách thu bằng phương thức khác ⇒ tự huỷ link PayOS đang chờ (best-effort,
@@ -185,6 +198,15 @@ export async function addPayment({ saleId, userId, payload, idempotencyKey }) {
       saleId,
       'Khách chọn phương thức thanh toán khác',
     );
+
+    if (result.loyalty?.pointsEarned > 0) {
+      void notifyPointsEarned({
+        customer: result.loyalty.customer,
+        sale: result.sale,
+        invoice: result.invoice,
+        pointsEarned: result.loyalty.pointsEarned,
+      });
+    }
 
     return result;
   } catch (error) {

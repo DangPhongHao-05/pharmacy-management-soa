@@ -18,6 +18,8 @@ export function saleToApi(sale) {
     stockDeductedAt: sale.stockDeductedAt,
     createdAt: sale.createdAt,
     creatorUserId: sale.creatorUserId,
+    customerId: sale.customerId ?? null,
+    customerPhone: sale.customerPhone ?? null,
   };
 }
 
@@ -84,5 +86,48 @@ export function invoiceToApi(invoice) {
     invoiceNumber: invoice.invoiceNumber,
     issuedAt: invoice.issuedAt,
     totalAmount: fromCents(invoice.totalCents),
+  };
+}
+
+export function customerToApi(customer) {
+  if (!customer) return null;
+  return {
+    id: customer.id,
+    phone: customer.phone,
+    fullName: customer.fullName,
+    zaloChatId: customer.zaloChatId,
+    zaloLinked: Boolean(customer.zaloChatId),
+    totalPoints: customer.totalPoints,
+    createdAt: customer.createdAt,
+    updatedAt: customer.updatedAt,
+  };
+}
+
+export function pointTransactionToApi(tx) {
+  if (!tx) return null;
+  return {
+    id: tx.id,
+    customerId: tx.customerId,
+    saleId: tx.saleId,
+    pointsChange: tx.pointsChange,
+    type: tx.type,
+    orderAmount: fromCents(tx.orderAmountCents),
+    note: tx.note,
+    createdAt: tx.createdAt,
+  };
+}
+
+export function zaloLinkOtpToApi(otp) {
+  if (!otp) return null;
+  return {
+    id: otp.id,
+    customerId: otp.customerId,
+    phone: otp.phone,
+    otpCode: otp.otpCode,
+    hasPendingZaloRequest: Boolean(otp.zaloChatId),
+    attempts: otp.attempts,
+    maxAttempts: otp.maxAttempts,
+    expiresAt: otp.expiresAt,
+    createdAt: otp.createdAt,
   };
 }

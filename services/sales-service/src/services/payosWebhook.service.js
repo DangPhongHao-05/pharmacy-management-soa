@@ -10,6 +10,7 @@ import * as PaymentModel from '../models/payment.model.js';
 import * as PaymentIntentModel from '../models/paymentIntent.model.js';
 import { verifyPayload } from '../clients/payos.client.js';
 import { settleSaleInTransaction } from './payment.service.js';
+import { notifyPointsEarned } from './loyalty.service.js';
 
 /**
  * Xử lý webhook PayOS.
@@ -148,8 +149,18 @@ export async function settlePaidIntent(intent, { reference = null } = {}) {
         sale: settled.sale,
         invoice: settled.invoice,
         payment,
+        loyalty: settled.loyalty,
       };
     });
+
+    if (result.loyalty?.pointsEarned > 0) {
+      void notifyPointsEarned({
+        customer: result.loyalty.customer,
+        sale: result.sale,
+        invoice: result.invoice,
+        pointsEarned: result.loyalty.pointsEarned,
+      });
+    }
 
     return result;
   } catch (error) {

@@ -16,6 +16,8 @@ export async function createSale(req, res) {
     items: payload.items,
     discountCents: payload.discountCents,
     creatorUserId: req.user.id,
+    customerPhone: payload.customerPhone,
+    customerName: payload.customerName,
   });
 
   res.status(201).json({

@@ -95,6 +95,14 @@ export function CommandPalette({
         onSelect: () => onNavigate("/pos"),
       },
       {
+        id: "nav-customers",
+        group: "navigation",
+        label: "Khách hàng & Điểm",
+        description: "Hội viên, liên kết Zalo Bot, đổi và điều chỉnh điểm",
+        icon: "badge",
+        onSelect: () => onNavigate("/customers"),
+      },
+      {
         id: "nav-medicines",
         group: "navigation",
         label: "Kho & Thuốc",

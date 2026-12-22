@@ -9,6 +9,9 @@
 | `payments` | `docs/srs.md` §6.1 | Thanh toán đã thu (1 phiếu bán – N lần), gồm `PAYOS` |
 | `payment_intents` | Bổ sung cho PayOS — `docs/payos-online-payment-report.md` | Ý định thanh toán online: link/QR, trạng thái, hết hạn, lỗi |
 | `invoices` | `docs/srs.md` §6.1 | Hóa đơn (1 phiếu bán – 0..1 hóa đơn) |
+| `customers` | Bổ sung cho tích điểm Zalo Bot (`003_loyalty_zalo.sql`) | Khách hàng tích điểm & liên kết `zalo_chat_id` |
+| `point_transactions` | Bổ sung cho tích điểm Zalo Bot (`003_loyalty_zalo.sql`) | Lịch sử cộng / trừ / điều chỉnh điểm (`EARN` / `REDEEM` / `ADJUST`) |
+| `zalo_link_otps` | Bổ sung xác thực OTP 6 số (`004_zalo_link_otp.sql`) | Mã OTP do nhân viên cấp để xác nhận liên kết SĐT với Zalo Bot |
 
 ## Chạy migration
 
@@ -25,6 +28,9 @@ công cụ migration tự động, không thêm dependency ngoài phạm vi).
 \d payments
 \d payment_intents
 \d invoices
+\d customers
+\d point_transactions
+\d zalo_link_otps
 ```
 
 Script dùng `IF NOT EXISTS` / `DROP CONSTRAINT IF EXISTS` nên **chạy lại nhiều lần vẫn an toàn**.
@@ -45,6 +51,11 @@ Script dùng `IF NOT EXISTS` / `DROP CONSTRAINT IF EXISTS` nên **chạy lại n
 - Các cột không có trong tài liệu (`cash_received`, `change_amount`, `idempotency_key`,
   `created_by`, `stock_deducted_at`, `medicine_name`, `unit_name`, `conversion_factor`,
   `updated_at`) là phần bổ sung có chủ đích — xem báo cáo trong `docs/report/`.
+- Migration `003_loyalty_zalo.sql` bổ sung bảng `customers`, `point_transactions`, trigger
+  `trg_customers_updated_at`, partial unique index `idx_point_tx_unique_earn_sale` (chống cộng
+  trùng điểm khi webhook PayOS gọi lặp), và hai cột `customer_id`, `customer_phone` trên `sales`.
+- Migration `004_zalo_link_otp.sql` bổ sung bảng `zalo_link_otps` lưu mã OTP 6 số có thời hạn
+  và giới hạn số lần thử sai để chống người khác cướp liên kết SĐT trên Zalo Bot.
 
 ## Trạng thái môi trường hiện tại
 

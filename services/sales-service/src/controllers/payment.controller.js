@@ -38,6 +38,13 @@ export async function createPayment(req, res) {
     payment: paymentToApi(result.payment),
     sale: saleToApi(result.sale),
     invoice: invoiceToApi(result.invoice),
+    loyalty: result.loyalty
+      ? {
+          customerId: result.loyalty.customer.id,
+          pointsEarned: result.loyalty.pointsEarned,
+          totalPoints: result.loyalty.customer.totalPoints,
+        }
+      : null,
   });
 }
 
