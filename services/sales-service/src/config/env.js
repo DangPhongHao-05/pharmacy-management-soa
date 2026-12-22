@@ -92,4 +92,18 @@ export const env = {
   payosLinkTtlSeconds: toPositiveInt(process.env.PAYOS_LINK_TTL_SECONDS, 900),
   payosMinAmount: toPositiveInt(process.env.PAYOS_MIN_AMOUNT, 1000),
   payosTimeoutMs: toPositiveInt(process.env.PAYOS_TIMEOUT_MS, 10000),
+
+  // Zalo Bot loyalty points (optional: thiếu token thì tắt gửi/nhận tin Zalo).
+  zaloBotToken: process.env.ZALO_BOT_TOKEN || null,
+  zaloBotApiBaseUrl: (
+    process.env.ZALO_BOT_API_BASE_URL ?? "https://bot-api.zaloplatforms.com"
+  ).replace(/\/+$/, ""),
+  zaloWebhookSecret: process.env.ZALO_WEBHOOK_SECRET || null,
+  zaloBotMode: String(process.env.ZALO_BOT_MODE ?? "webhook")
+    .trim()
+    .toLowerCase(),
+  zaloBotTimeoutMs: toPositiveInt(process.env.ZALO_BOT_TIMEOUT_MS, 10000),
+  zaloOtpTtlSeconds: toPositiveInt(process.env.ZALO_OTP_TTL_SECONDS, 300),
+  zaloOtpMaxAttempts: toPositiveInt(process.env.ZALO_OTP_MAX_ATTEMPTS, 5),
+  loyaltyVndPerPoint: toPositiveInt(process.env.LOYALTY_VND_PER_POINT, 10000),
 };

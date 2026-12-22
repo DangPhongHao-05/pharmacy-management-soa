@@ -9,7 +9,7 @@ import * as SaleDetailModel from './saleDetail.model.js';
  * Cột NUMERIC(12,2) được ghi dạng chuỗi "123.45" và đọc lại bằng parseDbAmount().
  */
 const COLUMNS =
-  'id, subtotal, discount_amount, total_price, creator_user_id, status, payment_status, paid_at, stock_deducted_at, created_at, updated_at';
+  'id, subtotal, discount_amount, total_price, creator_user_id, customer_id, customer_phone, status, payment_status, paid_at, stock_deducted_at, created_at, updated_at';
 
 function mapSale(row) {
   if (!row) return null;
@@ -19,6 +19,8 @@ function mapSale(row) {
     discountCents: parseDbAmount(row.discount_amount),
     totalCents: parseDbAmount(row.total_price),
     creatorUserId: Number(row.creator_user_id),
+    customerId: row.customer_id ?? null,
+    customerPhone: row.customer_phone ?? null,
     status: row.status,
     paymentStatus: row.payment_status,
     paidAt: row.paid_at,
@@ -128,7 +130,7 @@ export async function findByIdWithDetails(id, client = pool) {
 
 /**
  * Tạo phiếu bán ở trạng thái PENDING (chưa thu tiền).
- * @param {{ subtotalCents?: number, discountCents?: number, totalCents?: number, creatorUserId: number, status?: string, paymentStatus?: string }} data
+ * @param {{ subtotalCents?: number, discountCents?: number, totalCents?: number, creatorUserId: number, customerId?: string|null, customerPhone?: string|null, status?: string, paymentStatus?: string }} data
  * @returns {Promise<object>}
  */
 export async function create(
@@ -137,20 +139,24 @@ export async function create(
     discountCents = 0,
     totalCents = 0,
     creatorUserId,
+    customerId = null,
+    customerPhone = null,
     status = SALE_STATUS.PENDING,
     paymentStatus = SALE_PAYMENT_STATUS.PENDING,
   },
   client = pool,
 ) {
   const { rows } = await client.query(
-    `INSERT INTO sales (subtotal, discount_amount, total_price, creator_user_id, status, payment_status)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO sales (subtotal, discount_amount, total_price, creator_user_id, customer_id, customer_phone, status, payment_status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING ${COLUMNS}`,
     [
       toDbAmount(subtotalCents),
       toDbAmount(discountCents),
       toDbAmount(totalCents),
       creatorUserId,
+      customerId,
+      customerPhone,
       status,
       paymentStatus,
     ],

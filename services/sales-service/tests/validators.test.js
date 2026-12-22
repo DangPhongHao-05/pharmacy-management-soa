@@ -3,10 +3,14 @@ import assert from 'node:assert/strict';
 
 import {
   validateId,
+  validateUuid,
   validateCreateSalePayload,
   validatePaymentPayload,
   validateIdempotencyKey,
   validateListQuery,
+  validateCreateCustomerPayload,
+  validateRedeemPointsPayload,
+  validateAdjustPointsPayload,
 } from '../src/utils/validators.js';
 import { ValidationError } from '../src/errors/AppError.js';
 
@@ -185,4 +189,49 @@ test('validateListQuery: từ chối trạng thái lạ và ngày sai', () => {
   assert.throws(() => validateListQuery({ status: 'DONE' }), ValidationError);
   assert.throws(() => validateListQuery({ paymentStatus: 'DONE' }), ValidationError);
   assert.throws(() => validateListQuery({ fromDate: 'không-phải-ngày' }), ValidationError);
+});
+
+test('validateCreateSalePayload: chuẩn hoá customerPhone và customerName tuỳ chọn', () => {
+  const payload = validateCreateSalePayload({
+    items: [validItem()],
+    customerPhone: '+84 901 234 567',
+    customerName: '  Nguyễn Văn A  ',
+  });
+  assert.equal(payload.customerPhone, '0901234567');
+  assert.equal(payload.customerName, 'Nguyễn Văn A');
+
+  const withoutCustomer = validateCreateSalePayload({ items: [validItem()] });
+  assert.equal(withoutCustomer.customerPhone, null);
+  assert.equal(withoutCustomer.customerName, null);
+
+  assert.throws(
+    () => validateCreateSalePayload({ items: [validItem()], customerPhone: '12345' }),
+    ValidationError,
+  );
+});
+
+test('validateUuid: chỉ chấp nhận UUID hợp lệ', () => {
+  const id = '550E8400-E29B-41D4-A716-446655440000';
+  assert.equal(validateUuid(id, 'customerId'), id.toLowerCase());
+  assert.throws(() => validateUuid('not-a-uuid', 'customerId'), ValidationError);
+});
+
+test('validateCreateCustomerPayload / redeem / adjust', () => {
+  assert.deepEqual(
+    validateCreateCustomerPayload({ phone: '090.123.4567', fullName: 'Trần B' }),
+    { phone: '0901234567', fullName: 'Trần B' },
+  );
+
+  assert.deepEqual(
+    validateRedeemPointsPayload({ points: 5, saleId: 101, note: 'Đổi giảm giá' }),
+    { points: 5, saleId: '101', note: 'Đổi giảm giá' },
+  );
+  assert.throws(() => validateRedeemPointsPayload({ points: 0 }), ValidationError);
+
+  assert.deepEqual(
+    validateAdjustPointsPayload({ pointsChange: -3, note: 'Hoàn nhầm điểm' }),
+    { pointsChange: -3, note: 'Hoàn nhầm điểm' },
+  );
+  assert.throws(() => validateAdjustPointsPayload({ pointsChange: 0, note: 'x' }), ValidationError);
+  assert.throws(() => validateAdjustPointsPayload({ pointsChange: 5 }), ValidationError);
 });

@@ -1,5 +1,6 @@
 import { ValidationError } from '../errors/AppError.js';
 import { toCents } from './money.js';
+import { normalizeVietnamesePhone, validatePhone } from './phone.js';
 import { PAYMENT_METHOD, PAYMENT_METHODS, METHODS_REQUIRING_REFERENCE } from '../constants/paymentMethod.js';
 import { SALE_STATUSES } from '../constants/saleStatus.js';
 import { SALE_PAYMENT_STATUSES } from '../constants/paymentStatus.js';
@@ -8,7 +9,23 @@ import { SALE_PAYMENT_STATUSES } from '../constants/paymentStatus.js';
 export const MAX_ITEMS_PER_SALE = 50;
 
 const INTEGER_PATTERN = /^\d+$/;
+const SIGNED_INTEGER_PATTERN = /^-?\d+$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,80}$/;
+
+/**
+ * Validate UUID (dùng cho id bảng customers / point_transactions).
+ * @param {unknown} value
+ * @param {string} [field]
+ * @returns {string}
+ */
+export function validateUuid(value, field = 'id') {
+  const text = String(value ?? '').trim();
+  if (!UUID_PATTERN.test(text)) {
+    throw new ValidationError(`"${field}" phải là UUID hợp lệ.`, { field });
+  }
+  return text.toLowerCase();
+}
 
 /**
  * Số nguyên dương (dùng cho id, quantity, conversionFactor...).
@@ -152,7 +169,16 @@ export function validateCreateSalePayload(body) {
     throw new ValidationError('"discountAmount" không được âm.', { field: 'discountAmount' });
   }
 
-  return { items, discountCents };
+  const hasCustomerPhone =
+    body.customerPhone !== undefined &&
+    body.customerPhone !== null &&
+    String(body.customerPhone).trim() !== '';
+  const customerPhone = hasCustomerPhone
+    ? validatePhone(body.customerPhone, 'customerPhone')
+    : null;
+  const customerName = optionalText(body.customerName, 'customerName', 150);
+
+  return { items, discountCents, customerPhone, customerName };
 }
 
 /**
@@ -347,4 +373,104 @@ export function validatePayosCreatePayload(body = {}) {
  */
 export function validateOrderCode(value) {
   return validateId(value, 'orderCode');
+}
+
+/**
+ * Body của POST /api/customers.
+ * @param {unknown} body
+ */
+export function validateCreateCustomerPayload(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new ValidationError('Body phải là JSON object.');
+  }
+
+  return {
+    phone: validatePhone(body.phone, 'phone'),
+    fullName: optionalText(body.fullName, 'fullName', 150),
+  };
+}
+
+/**
+ * Query phân trang cơ bản (limit, offset).
+ * @param {object} query
+ */
+export function validatePaginationQuery(query = {}) {
+  const limitRaw = query.limit === undefined || query.limit === '' ? 20 : validateId(query.limit, 'limit');
+  const offsetRaw = query.offset === undefined || query.offset === '' ? 0 : query.offset;
+
+  const offsetText = String(offsetRaw).trim();
+  if (!INTEGER_PATTERN.test(offsetText)) {
+    throw new ValidationError('"offset" phải là số nguyên không âm.', { field: 'offset' });
+  }
+
+  return {
+    limit: Math.min(limitRaw, 100),
+    offset: Number(offsetText),
+  };
+}
+
+/**
+ * Query của GET /api/customers.
+ * @param {object} query
+ */
+export function validateCustomerListQuery(query = {}) {
+  const { limit, offset } = validatePaginationQuery(query);
+  const rawPhone = optionalText(query.phone, 'phone', 30);
+  const phone = rawPhone ? (normalizeVietnamesePhone(rawPhone) ?? validatePhone(rawPhone, 'phone')) : null;
+  const search = optionalText(query.search, 'search', 100);
+
+  return { limit, offset, phone, search };
+}
+
+/**
+ * Body của POST /api/customers/:customerId/points/redeem.
+ * @param {unknown} body
+ */
+export function validateRedeemPointsPayload(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new ValidationError('Body phải là JSON object.');
+  }
+
+  const points = validateId(body.points, 'points');
+
+  let saleId = null;
+  if (body.saleId !== undefined && body.saleId !== null && String(body.saleId).trim() !== '') {
+    const rawSaleId = String(body.saleId).trim();
+    if (INTEGER_PATTERN.test(rawSaleId)) {
+      saleId = String(validateId(rawSaleId, 'saleId'));
+    } else if (rawSaleId.length <= 100) {
+      saleId = rawSaleId;
+    } else {
+      throw new ValidationError('"saleId" tối đa 100 ký tự.', { field: 'saleId' });
+    }
+  }
+
+  const note = optionalText(body.note, 'note', 500);
+  return { points, saleId, note };
+}
+
+/**
+ * Body của POST /api/customers/:customerId/points/adjust.
+ * @param {unknown} body
+ */
+export function validateAdjustPointsPayload(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new ValidationError('Body phải là JSON object.');
+  }
+
+  const text = String(body.pointsChange ?? '').trim();
+  if (!SIGNED_INTEGER_PATTERN.test(text)) {
+    throw new ValidationError('"pointsChange" phải là số nguyên khác 0.', { field: 'pointsChange' });
+  }
+  const pointsChange = Number(text);
+  if (!Number.isSafeInteger(pointsChange) || pointsChange === 0) {
+    throw new ValidationError('"pointsChange" phải là số nguyên khác 0.', { field: 'pointsChange' });
+  }
+
+  const note = optionalText(body.note, 'note', 500);
+  if (!note) {
+    throw new ValidationError('"note" bắt buộc khi điều chỉnh điểm.', { field: 'note' });
+  }
+
+  return { pointsChange, note };
 }

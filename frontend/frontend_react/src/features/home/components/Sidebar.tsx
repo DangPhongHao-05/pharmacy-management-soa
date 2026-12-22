@@ -5,6 +5,7 @@ import { Icon, IconButton } from "../../../components/ui";
 export type SidebarRoute =
   | "/"
   | "/pos"
+  | "/customers"
   | "/medicines"
   | "/imports"
   | "/alerts"
@@ -65,6 +66,7 @@ export function Sidebar({
       title: "Vận hành",
       items: [
         { path: "/pos", label: "Bán hàng (POS)", icon: "add_shopping_cart" },
+        { path: "/customers", label: "Khách hàng & Điểm", icon: "badge" },
         { path: "/medicines", label: "Kho & Thuốc", icon: "science" },
         { path: "/imports", label: "Nhập kho", icon: "inventory_2" },
         {

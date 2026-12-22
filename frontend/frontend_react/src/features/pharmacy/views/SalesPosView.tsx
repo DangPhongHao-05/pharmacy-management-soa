@@ -23,6 +23,7 @@ import { coreApi } from "../api/coreApi";
 import { salesApi } from "../api/salesApi";
 import type {
   BatchDetail,
+  CustomerLoyalty,
   InvoicePayload,
   MedicineStockSummary,
   MedicineUnit,
@@ -30,6 +31,7 @@ import type {
   PaymentRecord,
   PayosIntent,
   SaleOrder,
+  ZaloLinkOtp,
 } from "../types/pharmacy";
 import {
   formatDate,
@@ -69,6 +71,17 @@ export function SalesPosView() {
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState<CartItem[]>([]);
   const [discountInput, setDiscountInput] = useState("0");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [matchedCustomer, setMatchedCustomer] = useState<CustomerLoyalty | null>(null);
+  const [customerLookupStatus, setCustomerLookupStatus] = useState<
+    "idle" | "loading" | "found" | "not_found"
+  >("idle");
+  const [otpModalCustomer, setOtpModalCustomer] =
+    useState<CustomerLoyalty | null>(null);
+  const [otpData, setOtpData] = useState<ZaloLinkOtp | null>(null);
+  const [otpLoading, setOtpLoading] = useState(false);
+  const [otpIssuing, setOtpIssuing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Batch picker modal
@@ -294,10 +307,97 @@ export function SalesPosView() {
     setTxRef("");
   };
 
+  const resetCustomer = useCallback(() => {
+    setCustomerPhone("");
+    setCustomerName("");
+    setMatchedCustomer(null);
+    setCustomerLookupStatus("idle");
+  }, []);
+
+  const openOtpModal = async (customer: CustomerLoyalty) => {
+    setOtpModalCustomer(customer);
+    setOtpData(null);
+    setOtpLoading(true);
+    try {
+      const res = await salesApi.getCustomerZaloOtp(customer.id);
+      setOtpData(res.otp);
+      if (res.zaloLinked) {
+        pushToast({
+          title: `SĐT ${customer.phone} đã liên kết Zalo`,
+          tone: "info",
+        });
+        setMatchedCustomer((prev) =>
+          prev && prev.id === customer.id ? { ...prev, zaloLinked: true } : prev
+        );
+        setOtpModalCustomer(null);
+      }
+    } catch (err) {
+      pushToast({
+        title: getErrorMessage(err, "Không tải được mã OTP Zalo"),
+        tone: "danger",
+      });
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const handleIssueOtp = async () => {
+    if (!otpModalCustomer) return;
+    setOtpIssuing(true);
+    try {
+      const res = await salesApi.issueCustomerZaloOtp(otpModalCustomer.id);
+      setOtpData(res.otp);
+      pushToast({
+        title: "Đã tạo mã OTP 6 số mới",
+        tone: "success",
+      });
+    } catch (err) {
+      pushToast({
+        title: getErrorMessage(err, "Không thể cấp mã OTP"),
+        tone: "danger",
+      });
+    } finally {
+      setOtpIssuing(false);
+    }
+  };
+
+  const lookupCustomerByPhone = useCallback(
+    async (rawPhone: string) => {
+      const trimmed = rawPhone.trim();
+      if (!trimmed) {
+        setMatchedCustomer(null);
+        setCustomerLookupStatus("idle");
+        return;
+      }
+      setCustomerLookupStatus("loading");
+      try {
+        const res = await salesApi.listCustomers({ phone: trimmed, limit: 1 });
+        if (res.items[0]) {
+          setMatchedCustomer(res.items[0]);
+          setCustomerName(res.items[0].fullName ?? "");
+          setCustomerLookupStatus("found");
+        } else {
+          setMatchedCustomer(null);
+          setCustomerLookupStatus("not_found");
+        }
+      } catch (err) {
+        setMatchedCustomer(null);
+        setCustomerLookupStatus("idle");
+        pushToast({
+          title: getErrorMessage(err, "Số điện thoại không hợp lệ"),
+          tone: "danger",
+        });
+      }
+    },
+    [pushToast]
+  );
+
   const handleCheckout = async () => {
     if (cart.length === 0) return;
     setSubmitting(true);
     try {
+      const trimmedPhone = customerPhone.trim();
+      const trimmedName = customerName.trim();
       const created = await salesApi.createSale({
         items: cart.map((c) => ({
           medicineId: c.medicine.medicineId,
@@ -310,9 +410,15 @@ export function SalesPosView() {
           unitPrice: c.unitPrice,
         })),
         discountAmount,
+        customerPhone: trimmedPhone || undefined,
+        customerName:
+          trimmedPhone && !matchedCustomer && trimmedName
+            ? trimmedName
+            : undefined,
       });
       setCart([]);
       setDiscountInput("0");
+      resetCustomer();
       pushToast({ title: `Đã tạo đơn #${created.id}`, tone: "success" });
       loadHistory(0);
       setPage(0);
@@ -407,7 +513,7 @@ export function SalesPosView() {
 
     setPayingBusy(true);
     try {
-      await salesApi.createPayment(payingSale.id, {
+      const res = await salesApi.createPayment(payingSale.id, {
         method: payMethod,
         amount: payingSale.totalPrice,
         cashReceived: payMethod === "CASH" ? Number(cashReceived) : undefined,
@@ -415,10 +521,17 @@ export function SalesPosView() {
       });
       const saleId = payingSale.id;
       setPayingSale(null);
-      pushToast({
-        title: `Thanh toán thành công đơn #${saleId}`,
-        tone: "success",
-      });
+      if (res.loyalty && res.loyalty.pointsEarned > 0) {
+        pushToast({
+          title: `Thanh toán thành công đơn #${saleId} (+${res.loyalty.pointsEarned} điểm · Tổng ${res.loyalty.totalPoints} điểm)`,
+          tone: "success",
+        });
+      } else {
+        pushToast({
+          title: `Thanh toán thành công đơn #${saleId}`,
+          tone: "success",
+        });
+      }
       loadHistory(page);
       loadCatalog();
       openInvoice(saleId);
@@ -584,6 +697,7 @@ export function SalesPosView() {
                   onClick={() => {
                     setCart([]);
                     setDiscountInput("0");
+                    resetCustomer();
                   }}
                 >
                   Xóa hết
@@ -653,6 +767,90 @@ export function SalesPosView() {
             </div>
 
             <div className="space-y-3 border-t border-hairline p-card-ui">
+              <div className="space-y-2">
+                <form
+                  className="flex items-end gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void lookupCustomerByPhone(customerPhone);
+                  }}
+                >
+                  <div className="min-w-0 flex-1">
+                    <TextField
+                      label="Khách hàng tích điểm (tuỳ chọn)"
+                      type="tel"
+                      placeholder="SĐT khách hàng (vd: 0901234567)"
+                      value={customerPhone}
+                      onChange={(e) => {
+                        setCustomerPhone(e.target.value);
+                        if (customerLookupStatus !== "idle") {
+                          setMatchedCustomer(null);
+                          setCustomerLookupStatus("idle");
+                        }
+                      }}
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    variant="outlined"
+                    size="sm"
+                    loading={customerLookupStatus === "loading"}
+                    disabled={!customerPhone.trim()}
+                  >
+                    Tra
+                  </Button>
+                </form>
+
+                {customerLookupStatus === "found" && matchedCustomer && (
+                  <div className="flex items-center justify-between gap-2 rounded-ui-control border border-hairline bg-surface-2 px-3 py-2 text-ui-caption">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="truncate font-semibold text-ink">
+                        {matchedCustomer.fullName || matchedCustomer.phone} ·{" "}
+                        <span className="tabular-nums text-accent-strong">
+                          {matchedCustomer.totalPoints} điểm
+                        </span>
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          tone={matchedCustomer.zaloLinked ? "success" : "neutral"}
+                        >
+                          {matchedCustomer.zaloLinked
+                            ? "Đã liên kết Zalo"
+                            : "Chưa liên kết Zalo"}
+                        </Badge>
+                        {!matchedCustomer.zaloLinked && (
+                          <Button
+                            variant="outlined"
+                            size="sm"
+                            onClick={() => void openOtpModal(matchedCustomer)}
+                          >
+                            OTP Zalo
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                    <IconButton
+                      icon="close"
+                      size="sm"
+                      ariaLabel="Bỏ chọn khách hàng"
+                      onClick={resetCustomer}
+                    />
+                  </div>
+                )}
+
+                {customerLookupStatus === "not_found" && (
+                  <div className="space-y-1.5">
+                    <TextField
+                      label="Tên khách hàng (khách mới)"
+                      placeholder="Nhập họ tên nếu có"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      supportingText="Khách mới — tự tạo tài khoản tích điểm khi lập đơn."
+                    />
+                  </div>
+                )}
+              </div>
+
               <TextField
                 label="Giảm giá (VNĐ)"
                 type="number"
@@ -805,7 +1003,12 @@ export function SalesPosView() {
                       {history.map((s) => (
                         <tr key={s.id}>
                           <td className="font-semibold tabular-nums">
-                            #{s.id}
+                            <div>#{s.id}</div>
+                            {s.customerPhone && (
+                              <div className="text-ui-caption font-normal text-ink-2">
+                                KH: {s.customerPhone}
+                              </div>
+                            )}
                           </td>
                           <td className="tabular-nums text-ink-2">
                             {formatDateTime(s.createdAt)}
@@ -927,6 +1130,9 @@ export function SalesPosView() {
                             ? "Đã trả"
                             : s.paymentStatus}
                         </Badge>
+                        {s.customerPhone && (
+                          <Badge tone="info">KH: {s.customerPhone}</Badge>
+                        )}
                         <span className="text-ui-caption tabular-nums text-ink-3">
                           {formatDateTime(s.createdAt)}
                         </span>
@@ -1380,6 +1586,9 @@ export function SalesPosView() {
                     {detailOrder.invoice.invoiceNumber}
                   </Badge>
                 )}
+                {detailOrder.customerPhone && (
+                  <Badge tone="info">KH: {detailOrder.customerPhone}</Badge>
+                )}
               </div>
 
               <div className="divide-y divide-hairline rounded-ui-control border border-hairline bg-canvas-subtle">
@@ -1545,6 +1754,74 @@ export function SalesPosView() {
         description="Bạn có chắc chắn muốn hủy đơn chưa thanh toán này?"
         confirmLabel="Hủy đơn"
       />
+
+      {/* Zalo OTP Modal */}
+      <Modal
+        isOpen={Boolean(otpModalCustomer)}
+        onClose={() => setOtpModalCustomer(null)}
+        title="Mã OTP liên kết Zalo"
+        subtitle={
+          otpModalCustomer
+            ? `${otpModalCustomer.fullName || otpModalCustomer.phone} · SĐT: ${otpModalCustomer.phone}`
+            : ""
+        }
+        icon="chat"
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <Button
+              variant="outlined"
+              onClick={() => setOtpModalCustomer(null)}
+            >
+              Đóng
+            </Button>
+            <Button
+              variant="filled"
+              loading={otpIssuing}
+              onClick={() => void handleIssueOtp()}
+            >
+              {otpData ? "Tạo mã mới" : "Cấp mã OTP 6 số"}
+            </Button>
+          </>
+        }
+      >
+        {otpLoading ? (
+          <div className="flex justify-center py-8">
+            <Spinner size="md" className="text-accent-strong" />
+          </div>
+        ) : otpData ? (
+          <div className="space-y-4 text-center">
+            <div className="rounded-ui-card border border-hairline bg-surface-2 px-4 py-5">
+              <p className="text-ui-caption text-ink-2">
+                Cung cấp mã này cho khách nhập trên Zalo Bot
+              </p>
+              <p className="mt-2 font-mono text-4xl font-bold tracking-[0.25em] text-accent-strong tabular-nums">
+                {otpData.otpCode}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {otpData.hasPendingZaloRequest && (
+                <Badge tone="success">Khách đã gửi yêu cầu từ Zalo</Badge>
+              )}
+              <Badge tone="warning">
+                Hết hạn: {formatDateTime(otpData.expiresAt)}
+              </Badge>
+            </div>
+            <p className="text-ui-caption text-ink-2">
+              Nhập sai còn {Math.max(0, otpData.maxAttempts - otpData.attempts)}/
+              {otpData.maxAttempts} lần thử.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2 py-4 text-center text-ui-callout text-ink-2">
+            <p>Chưa có mã OTP nào đang hiệu lực cho số điện thoại này.</p>
+            <p>
+              Nhấn <strong>Cấp mã OTP 6 số</strong> để tạo mã cho khách xác
+              thực trên Zalo Bot.
+            </p>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

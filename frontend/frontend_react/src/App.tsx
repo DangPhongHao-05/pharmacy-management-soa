@@ -29,6 +29,7 @@ function App() {
               >
                 <Route path="/" element={null} />
                 <Route path="/pos" element={null} />
+                <Route path="/customers" element={null} />
                 <Route path="/medicines" element={null} />
                 <Route path="/imports" element={null} />
                 <Route path="/alerts" element={null} />

@@ -52,6 +52,14 @@ PAYOS_CHECKSUM_KEY=
 SOA_PHARMACY_MANAGEMENT_SALES_PUBLIC_URL=http://localhost:3000
 PAYOS_LINK_TTL_SECONDS=900
 PAYOS_MIN_AMOUNT=1000
+
+# Zalo Bot tích điểm khách hàng (để trống ZALO_BOT_TOKEN để tắt gửi/nhận tin Zalo)
+ZALO_BOT_TOKEN=
+ZALO_BOT_API_BASE_URL=https://bot-api.zaloplatforms.com
+ZALO_WEBHOOK_SECRET=
+ZALO_BOT_MODE=webhook   # webhook | polling | off
+ZALO_BOT_TIMEOUT_MS=10000
+LOYALTY_VND_PER_POINT=10000
 ```
 
 > `.env` đã nằm trong `.gitignore`, không commit file này.
@@ -97,6 +105,15 @@ curl http://localhost:3000/health
 | GET | `/api/payos/return` · `/api/payos/cancel` | **Public** — trang PayOS chuyển khách về |
 | GET | `/api/sales/:saleId/invoice` | Dữ liệu in hóa đơn |
 | POST | `/api/sales/:saleId/cancel` | Hủy phiếu bán (chỉ khi chưa thu tiền) |
+| GET | `/api/customers` | Danh sách khách hàng tích điểm (lọc `phone`, `search`) |
+| POST | `/api/customers` | Tạo mới hoặc lấy khách hàng theo SĐT |
+| GET | `/api/customers/:customerId` | Chi tiết khách hàng + lịch sử điểm gần nhất |
+| GET | `/api/customers/:customerId/points` | Lịch sử cộng/trừ/điều chỉnh điểm |
+| POST | `/api/customers/:customerId/points/redeem` | Đổi/trừ điểm |
+| POST | `/api/customers/:customerId/points/adjust` | Điều chỉnh điểm thủ công (bắt buộc `note`) |
+| GET | `/api/customers/:customerId/zalo-otp` | Xem mã OTP 6 số đang hiệu lực để liên kết Zalo |
+| POST | `/api/customers/:customerId/zalo-otp` | Cấp (hoặc tạo lại) mã OTP 6 số liên kết Zalo |
+| POST | `/api/webhooks/zalo` | **Public** — Webhook nhận tin từ Zalo Bot Platform |
 
 ### Ví dụ: lập phiếu bán
 
@@ -184,6 +201,23 @@ curl http://localhost:3000/api/sales/101/invoice -H "x-user-id: 7"
   `PAID_UNSETTLED`, trả 200 để PayOS không retry, **cần hoàn tiền thủ công**.
 - Khách thu bằng phương thức khác khi đang có link PayOS ⇒ service tự huỷ link (best-effort).
 - Huỷ phiếu đang có `PAID_UNSETTLED` bị chặn để tránh mất dấu khoản tiền đã thu.
+
+### Tích điểm khách hàng qua Zalo Bot
+
+- Migration: chạy `db/migrations/003_loyalty_zalo.sql` trên Supabase SQL Editor.
+- Khi lập phiếu `POST /api/sales`, có thể truyền thêm `customerPhone` và `customerName` (tuỳ chọn);
+  hệ thống tự tìm/tạo khách hàng trong bảng `customers` và gắn `customer_id`, `customer_phone` vào `sales`.
+- Khi thanh toán đủ (tiền mặt/chuyển khoản/PayOS), service tự cộng điểm **trong transaction chốt đơn**
+  theo tỷ lệ `LOYALTY_VND_PER_POINT` (mặc định `10000`đ = `1` điểm, làm tròn xuống).
+- Partial unique index `idx_point_tx_unique_earn_sale` bảo đảm **không cộng trùng điểm** khi PayOS gọi lặp webhook.
+- Sau khi commit transaction, service gửi tin nhắn Zalo (best-effort) nếu khách đã liên kết `zalo_chat_id`.
+- Chế độ nhận tin Zalo (`ZALO_BOT_MODE`):
+  - `webhook` (khuyến nghị production): đăng ký `POST <PUBLIC_URL>/api/webhooks/zalo` qua `setWebhook` kèm `secret_token` = `ZALO_WEBHOOK_SECRET`.
+  - `polling` (dev/local): tự kéo tin nhắn bằng `getUpdates` khi server chạy (không dùng đồng thời với webhook).
+  - `off`: chỉ gửi thông báo chủ động khi cộng/trừ điểm, không lắng nghe tin đến.
+- Các lệnh Zalo Bot hỗ trợ: gửi `lk <SĐT>` (hoặc `lienket <SĐT>`, `dk <SĐT>`, hoặc gửi thẳng SĐT nếu Zalo không tự đổi thành danh thiếp) để tạo yêu cầu OTP, gửi `lk <SĐT> <OTP>` hoặc mã 6 số (`123456` / `otp 123456`) để xác nhận liên kết, `list`, `diem [SĐT]`, `lichsu [SĐT]`, `huylienket <SĐT|tatca>`, `menu`/`help` (hoặc số `0`–`5`).
+- Bảo mật liên kết Zalo bằng OTP 6 số (migration `004_zalo_link_otp.sql`): mặc định hiệu lực `ZALO_OTP_TTL_SECONDS=300` (5 phút), tối đa `ZALO_OTP_MAX_ATTEMPTS=5` lần nhập sai. Nhân viên xem/cấp OTP qua `GET/POST /api/customers/:customerId/zalo-otp`.
+- Migration `005_zalo_multi_phone.sql` cho phép **1 tài khoản Zalo liên kết nhiều SĐT** (mỗi SĐT vẫn chỉ gắn với tối đa 1 Zalo).
 
 ## Mã lỗi
 

@@ -180,9 +180,81 @@ export interface SaleOrder {
   stockDeductedAt?: string | null;
   createdAt: string;
   creatorUserId: number;
+  customerId?: string | null;
+  customerPhone?: string | null;
   details?: SaleDetail[];
   payments?: PaymentRecord[];
   invoice?: InvoiceInfo | null;
+}
+
+export interface LoyaltyAwardSummary {
+  customerId: string;
+  pointsEarned: number;
+  totalPoints: number;
+}
+
+export interface CustomerLoyalty {
+  id: string;
+  phone: string;
+  fullName?: string | null;
+  zaloChatId?: string | null;
+  zaloLinked: boolean;
+  totalPoints: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PointTransactionType = "EARN" | "REDEEM" | "ADJUST" | string;
+
+export interface PointTransaction {
+  id: string;
+  customerId: string;
+  saleId?: string | null;
+  pointsChange: number;
+  type: PointTransactionType;
+  orderAmount: number;
+  note?: string | null;
+  createdAt: string;
+}
+
+export interface CustomersPage {
+  items: CustomerLoyalty[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface CustomerDetail extends CustomerLoyalty {
+  transactions: PointTransaction[];
+  totalTransactions: number;
+}
+
+export interface PointTransactionsPage {
+  customerId: string;
+  totalPoints: number;
+  items: PointTransaction[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface ZaloLinkOtp {
+  id: string;
+  customerId: string;
+  phone: string;
+  otpCode: string;
+  hasPendingZaloRequest: boolean;
+  attempts: number;
+  maxAttempts: number;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface CustomerZaloOtpResponse {
+  customerId: string;
+  phone: string;
+  zaloLinked: boolean;
+  otp: ZaloLinkOtp | null;
 }
 
 export interface SalesPage {

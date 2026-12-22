@@ -15,6 +15,7 @@ import type {
 } from "@/features/pharmacy/types/pharmacy";
 import { DashboardView } from "@/features/pharmacy/views/DashboardView";
 import { SalesPosView } from "@/features/pharmacy/views/SalesPosView";
+import { CustomersView } from "@/features/pharmacy/views/CustomersView";
 import { MedicinesView } from "@/features/pharmacy/views/MedicinesView";
 import { ImportsView } from "@/features/pharmacy/views/ImportsView";
 import { AlertsView } from "@/features/pharmacy/views/AlertsView";
@@ -28,6 +29,7 @@ import { CommandPalette } from "../components/CommandPalette";
 const ROUTE_TITLES: Record<string, string> = {
   "/": "Tổng quan",
   "/pos": "Bán hàng (POS)",
+  "/customers": "Khách hàng & Tích điểm",
   "/medicines": "Kho & Thuốc",
   "/imports": "Nhập kho",
   "/alerts": "Cảnh báo kho",
@@ -213,6 +215,7 @@ function HomePage() {
           <div className="mx-auto w-full max-w-wide">
             {currentPath === "/" && <DashboardView />}
             {currentPath === "/pos" && <SalesPosView />}
+            {currentPath === "/customers" && <CustomersView />}
             {currentPath === "/medicines" && <MedicinesView />}
             {currentPath === "/imports" && <ImportsView />}
             {currentPath === "/alerts" && (
