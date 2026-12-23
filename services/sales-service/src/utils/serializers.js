@@ -18,6 +18,7 @@ export function saleToApi(sale) {
     stockDeductedAt: sale.stockDeductedAt,
     createdAt: sale.createdAt,
     creatorUserId: sale.creatorUserId,
+    creatorUsername: sale.creatorUsername ?? null,
     customerId: sale.customerId ?? null,
     customerPhone: sale.customerPhone ?? null,
   };

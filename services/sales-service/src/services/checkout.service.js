@@ -127,13 +127,14 @@ export function assertStaffUnitPrices(items, medicines) {
 }
 
 /**
- * @param {{ items: Array<object>, discountCents: number, creatorUserId: number, creatorRole?: string|null, customerPhone?: string|null, customerName?: string|null }} payload
+ * @param {{ items: Array<object>, discountCents: number, creatorUserId: number, creatorUsername?: string|null, creatorRole?: string|null, customerPhone?: string|null, customerName?: string|null }} payload
  * @returns {Promise<{ sale: object, details: object[], invoice: object|null, loyalty?: object|null }>} tiền tính bằng cent
  */
 export async function createSale({
   items,
   discountCents,
   creatorUserId,
+  creatorUsername = null,
   creatorRole = null,
   customerPhone = null,
   customerName = null,
@@ -190,6 +191,7 @@ export async function createSale({
         discountCents,
         totalCents,
         creatorUserId,
+        creatorUsername,
         customerId: customer?.id ?? null,
         customerPhone: customer?.phone ?? null,
       },

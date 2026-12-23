@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace Core_Service.Models;
@@ -16,6 +16,8 @@ public partial class Medicine
     public long SalePrice { get; set; }
 
     public string Status { get; set; } = null!;
+
+    public string? ImageUrl { get; set; }
 
     public virtual MedicineCategory Category { get; set; } = null!;
 

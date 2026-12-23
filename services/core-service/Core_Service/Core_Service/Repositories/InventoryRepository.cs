@@ -45,6 +45,7 @@ namespace Core_Service.Repositories
                     MedicineName = m.Name,
                     BaseUnit = m.BaseUnit,
                     Status = m.Status,
+                    ImageUrl = m.ImageUrl,
                     TotalQuantity = m.MedicineBatches.Sum(b => (int?)b.Quantity) ?? 0,
                     AvailableQuantity = m.MedicineBatches
                         .Where(b => b.ExpiryDate > today)

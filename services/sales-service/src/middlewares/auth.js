@@ -90,6 +90,11 @@ export function requireUser(req, _res, next) {
       const tokenUser = verifyAccessToken(token);
       req.user = {
         ...tokenUser,
+        username:
+          tokenUser.username ??
+          req.get('x-username') ??
+          req.get('x-user-username') ??
+          null,
         role: tokenUser.role ?? normalizeRole(req.get('x-user-role')),
       };
       return next();
@@ -117,7 +122,7 @@ export function requireUser(req, _res, next) {
     const roleHeader = normalizeRole(req.get('x-user-role'));
     req.user = {
       id: userId,
-      username: req.get('x-user-username') ?? null,
+      username: req.get('x-username') ?? req.get('x-user-username') ?? null,
       // Trong dev nếu không truyền x-user-role thì mặc định MANAGER để script smoke cũ không gãy.
       role: roleHeader ?? 'MANAGER',
     };

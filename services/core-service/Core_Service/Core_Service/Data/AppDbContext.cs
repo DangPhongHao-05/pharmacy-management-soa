@@ -116,6 +116,7 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.Status)
                 .HasDefaultValueSql("'ACTIVE'::text")
                 .HasColumnName("status");
+            entity.Property(e => e.ImageUrl).HasColumnName("image_url");
 
             entity.HasOne(d => d.Category).WithMany(p => p.Medicines)
                 .HasForeignKey(d => d.CategoryId)

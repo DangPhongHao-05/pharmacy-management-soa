@@ -42,6 +42,7 @@ export const coreApi = {
     name: string;
     baseUnit: string;
     salePrice: number;
+    imageUrl?: string | null;
   }): Promise<MedicineCatalog> {
     return HttpService.post<MedicineCatalog>("/api/core/medicines", body);
   },
@@ -52,6 +53,7 @@ export const coreApi = {
       name: string;
       baseUnit: string;
       salePrice: number;
+      imageUrl?: string | null;
     }
   ): Promise<MedicineCatalog> {
     return HttpService.put<MedicineCatalog>(`/api/core/medicines/${id}`, body);

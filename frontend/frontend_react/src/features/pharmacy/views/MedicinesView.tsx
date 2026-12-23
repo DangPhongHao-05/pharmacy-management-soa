@@ -12,6 +12,7 @@ import {
   ConfirmDialog,
   EmptyState,
   FilterChip,
+  Icon,
   IconButton,
   Modal,
   PageHeader,
@@ -30,6 +31,7 @@ import type {
   StockMovement,
 } from "../types/pharmacy";
 import { formatDate, formatDateTime, formatVnd, getErrorMessage } from "../utils/format";
+import { compressImageFileToDataUrl } from "../utils/imageUpload";
 
 export function MedicinesView() {
   const pushToast = useToast();
@@ -66,6 +68,8 @@ export function MedicinesView() {
   const [medName, setMedName] = useState("");
   const [medBaseUnit, setMedBaseUnit] = useState("Viên");
   const [medPrice, setMedPrice] = useState("5000");
+  const [medImageUrl, setMedImageUrl] = useState("");
+  const [medImageBusy, setMedImageBusy] = useState(false);
   const [medBusy, setMedBusy] = useState(false);
 
   // Category modal
@@ -133,6 +137,7 @@ export function MedicinesView() {
           medicineName: m.name,
           baseUnit: m.baseUnit,
           status: m.status,
+          imageUrl: m.imageUrl ?? s?.imageUrl ?? null,
           totalQuantity: s?.totalQuantity ?? 0,
           availableQuantity: s?.availableQuantity ?? 0,
           expiredQuantity: s?.expiredQuantity ?? 0,
@@ -233,6 +238,7 @@ export function MedicinesView() {
         name: medName.trim(),
         baseUnit: medBaseUnit.trim(),
         salePrice: Number(medPrice) || 0,
+        imageUrl: medImageUrl.trim() || null,
       };
       if (editingMed) {
         await coreApi.updateMedicine(editingMed.medicineId, payload);
@@ -324,6 +330,7 @@ export function MedicinesView() {
                   setMedName("");
                   setMedBaseUnit("Viên");
                   setMedPrice("5000");
+                  setMedImageUrl("");
                   setMedModalOpen(true);
                 }}
               >
@@ -442,13 +449,29 @@ export function MedicinesView() {
                       {rows.map((m) => (
                         <tr key={m.medicineId}>
                           <td>
-                            <p className="text-ui-headline text-ink">
-                              {m.medicineName}
-                            </p>
-                            <p className="text-ui-caption text-ink-2">
-                              {m.categoryName || "Chưa phân loại"} · ĐVT:{" "}
-                              {m.baseUnit}
-                            </p>
+                            <div className="flex items-center gap-3">
+                              {m.imageUrl ? (
+                                <img
+                                  src={m.imageUrl}
+                                  alt={m.medicineName}
+                                  className="h-10 w-10 shrink-0 rounded-ui-control border border-hairline bg-surface object-cover"
+                                  loading="lazy"
+                                />
+                              ) : (
+                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-ui-control border border-hairline bg-canvas-subtle text-ink-3">
+                                  <Icon name="medication" size={20} />
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <p className="truncate text-ui-headline text-ink">
+                                  {m.medicineName}
+                                </p>
+                                <p className="text-ui-caption text-ink-2">
+                                  {m.categoryName || "Chưa phân loại"} · ĐVT:{" "}
+                                  {m.baseUnit}
+                                </p>
+                              </div>
+                            </div>
                           </td>
                           <td
                             data-align="end"
@@ -516,6 +539,7 @@ export function MedicinesView() {
                                       setMedName(m.medicineName);
                                       setMedBaseUnit(m.baseUnit);
                                       setMedPrice(String(m.salePrice ?? 0));
+                                      setMedImageUrl(m.imageUrl ?? "");
                                       setMedModalOpen(true);
                                     }}
                                   />
@@ -556,10 +580,24 @@ export function MedicinesView() {
                 <div className="divide-y divide-hairline md:hidden">
                   {rows.map((m) => (
                     <article key={m.medicineId} className="space-y-2.5 p-card-ui">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-ui-headline text-ink">
-                          {m.medicineName}
-                        </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          {m.imageUrl ? (
+                            <img
+                              src={m.imageUrl}
+                              alt={m.medicineName}
+                              className="h-10 w-10 shrink-0 rounded-ui-control border border-hairline bg-surface object-cover"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-ui-control border border-hairline bg-canvas-subtle text-ink-3">
+                              <Icon name="medication" size={20} />
+                            </div>
+                          )}
+                          <span className="truncate text-ui-headline text-ink">
+                            {m.medicineName}
+                          </span>
+                        </div>
                         <Badge
                           tone={m.status === "ACTIVE" ? "success" : "neutral"}
                         >
@@ -611,6 +649,7 @@ export function MedicinesView() {
                               setMedName(m.medicineName);
                               setMedBaseUnit(m.baseUnit);
                               setMedPrice(String(m.salePrice ?? 0));
+                              setMedImageUrl(m.imageUrl ?? "");
                               setMedModalOpen(true);
                             }}
                           />
@@ -973,6 +1012,71 @@ export function MedicinesView() {
               value={medPrice}
               onChange={(e) => setMedPrice(e.target.value)}
             />
+          </div>
+          <div className="space-y-2 rounded-ui-control border border-hairline bg-canvas-subtle p-3">
+            <p className="text-ui-caption font-medium text-ink">Ảnh sản phẩm</p>
+            <div className="flex items-center gap-3">
+              {medImageUrl ? (
+                <img
+                  src={medImageUrl}
+                  alt="Xem trước ảnh thuốc"
+                  className="h-16 w-16 shrink-0 rounded-ui-control border border-hairline bg-surface object-cover"
+                />
+              ) : (
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-ui-control border border-hairline bg-surface text-ink-3">
+                  <Icon name="medication" size={28} />
+                </div>
+              )}
+              <div className="flex flex-1 flex-wrap items-center gap-2">
+                <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-ui-control border border-hairline-strong bg-surface px-3 text-ui-callout font-medium text-ink transition-colors hover:bg-ink/[0.04]">
+                  <Icon name="upload" size={16} />
+                  <span>{medImageBusy ? "Đang xử lý…" : "Chọn ảnh từ máy"}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={medImageBusy}
+                    className="sr-only"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      setMedImageBusy(true);
+                      try {
+                        const dataUrl = await compressImageFileToDataUrl(file);
+                        setMedImageUrl(dataUrl);
+                      } catch (err) {
+                        pushToast({
+                          title: getErrorMessage(err, "Không thể tải ảnh lên"),
+                          tone: "danger",
+                        });
+                      } finally {
+                        setMedImageBusy(false);
+                      }
+                    }}
+                  />
+                </label>
+                {medImageUrl && (
+                  <Button
+                    variant="danger-text"
+                    size="sm"
+                    onClick={() => setMedImageUrl("")}
+                  >
+                    Xóa ảnh
+                  </Button>
+                )}
+              </div>
+            </div>
+            <TextField
+              label="Hoặc dán link ảnh (https://...)"
+              placeholder="https://example.com/thuoc.jpg"
+              value={medImageUrl.startsWith("data:image/") ? "" : medImageUrl}
+              onChange={(e) => setMedImageUrl(e.target.value)}
+            />
+            {medImageUrl.startsWith("data:image/") && (
+              <p className="text-ui-caption text-ink-3">
+                Đã chọn ảnh tải từ máy tính (đã tự động nén tối ưu).
+              </p>
+            )}
           </div>
         </div>
       </Modal>

@@ -74,6 +74,7 @@ public class MedicineRepository : IMedicineRepository
         existingMedicine.Name = medicine.Name;
         existingMedicine.BaseUnit = medicine.BaseUnit;
         existingMedicine.SalePrice = medicine.SalePrice;
+        existingMedicine.ImageUrl = medicine.ImageUrl;
 
         await _context.SaveChangesAsync();
         return existingMedicine;
