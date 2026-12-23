@@ -18,6 +18,7 @@ test('saleToApi: cent → VND và giữ nguyên trạng thái', () => {
     discountCents: 500000,
     totalCents: 29500000,
     creatorUserId: 7,
+    creatorUsername: 'nhanvien1',
     status: 'COMPLETED',
     paymentStatus: 'PAID',
     paidAt: '2026-12-09T05:00:00.000Z',
@@ -30,6 +31,7 @@ test('saleToApi: cent → VND và giữ nguyên trạng thái', () => {
   assert.equal(api.totalPrice, 295000);
   assert.equal(api.status, 'COMPLETED');
   assert.equal(api.paymentStatus, 'PAID');
+  assert.equal(api.creatorUsername, 'nhanvien1');
   assert.equal(api.customerId, null);
   assert.equal(api.customerPhone, null);
 });

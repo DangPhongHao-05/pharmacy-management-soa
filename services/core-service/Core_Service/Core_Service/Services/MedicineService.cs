@@ -40,6 +40,7 @@ public class MedicineService : IMedicineService
             Name = dto.Name.Trim(),
             BaseUnit = dto.BaseUnit.Trim(),
             SalePrice = dto.SalePrice,
+            ImageUrl = NormalizeImageUrl(dto.ImageUrl),
             Status = "ACTIVE"
         });
     }
@@ -58,7 +59,8 @@ public class MedicineService : IMedicineService
             CategoryId = dto.CategoryId,
             Name = dto.Name.Trim(),
             BaseUnit = dto.BaseUnit.Trim(),
-            SalePrice = dto.SalePrice
+            SalePrice = dto.SalePrice,
+            ImageUrl = NormalizeImageUrl(dto.ImageUrl)
         });
     }
 
@@ -73,5 +75,30 @@ public class MedicineService : IMedicineService
         {
             throw new ArgumentException("Không tìm thấy danh mục thuốc");
         }
+    }
+
+    private static string? NormalizeImageUrl(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var trimmed = raw.Trim();
+        if (trimmed.Length > 600_000)
+        {
+            throw new ArgumentException("Ảnh quá lớn, vui lòng chọn ảnh nhỏ hơn.");
+        }
+
+        var isValid = trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase);
+
+        if (!isValid)
+        {
+            throw new ArgumentException("Đường dẫn ảnh không hợp lệ.");
+        }
+
+        return trimmed;
     }
 }

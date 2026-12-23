@@ -16,6 +16,7 @@ export async function createSale(req, res) {
     items: payload.items,
     discountCents: payload.discountCents,
     creatorUserId: req.user.id,
+    creatorUsername: req.user.username ?? null,
     creatorRole: req.user.role,
     customerPhone: payload.customerPhone,
     customerName: payload.customerName,
@@ -86,7 +87,10 @@ export async function getInvoice(req, res) {
     invoiceNumber: invoice.invoiceNumber,
     issuedAt: invoice.issuedAt,
     saleId: sale.id,
-    cashier: { userId: sale.creatorUserId },
+    cashier: {
+      userId: sale.creatorUserId,
+      username: sale.creatorUsername ?? null,
+    },
     lines: details.map((detail) => ({
       ...saleDetailToApi(detail),
       batchNumber: null,

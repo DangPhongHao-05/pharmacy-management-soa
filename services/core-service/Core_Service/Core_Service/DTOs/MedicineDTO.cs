@@ -15,4 +15,6 @@ public class MedicineDTO
 
     [Range(0, long.MaxValue, ErrorMessage = "Giá bán không hợp lệ")]
     public long SalePrice { get; set; }
+
+    public string? ImageUrl { get; set; }
 }

@@ -12,6 +12,7 @@ import {
   ConfirmDialog,
   Drawer,
   EmptyState,
+  Icon,
   IconButton,
   Modal,
   PageHeader,
@@ -19,6 +20,7 @@ import {
   Spinner,
   TextField,
 } from "@/components/ui";
+import { AuthApi } from "@/features/auth/api/AuthApi";
 import { useAuth } from "@/features/auth/context/AuthContext";
 import { isManagerRole } from "@/features/auth/utils/roles";
 import { coreApi } from "../api/coreApi";
@@ -102,6 +104,7 @@ export function SalesPosView() {
 
   // History & filters
   const [history, setHistory] = useState<SaleOrder[]>([]);
+  const [staffMap, setStaffMap] = useState<Map<number, string>>(new Map());
   const [totalSales, setTotalSales] = useState(0);
   const [page, setPage] = useState(0);
   const [statusFilter, setStatusFilter] = useState("");
@@ -596,6 +599,44 @@ export function SalesPosView() {
     }
   };
 
+  const getSellerLabel = useCallback(
+    (creatorUserId?: number, creatorUsername?: string | null): string => {
+      if (creatorUserId && staffMap.has(creatorUserId)) {
+        return staffMap.get(creatorUserId)!;
+      }
+      if (creatorUsername && creatorUsername.trim()) {
+        return creatorUsername.trim();
+      }
+      if (user && creatorUserId && user.id === creatorUserId) {
+        return user.display_name || user.username;
+      }
+      return creatorUserId ? `NV #${creatorUserId}` : "—";
+    },
+    [staffMap, user]
+  );
+
+  useEffect(() => {
+    if (!isManager) return;
+    let active = true;
+    AuthApi.getUsers()
+      .then((res) => {
+        if (!active) return;
+        const map = new Map<number, string>();
+        for (const u of res.data ?? []) {
+          if (u.id) {
+            map.set(u.id, u.display_name?.trim() || u.username);
+          }
+        }
+        setStaffMap(map);
+      })
+      .catch(() => {
+        // Bỏ qua nếu không tải được danh sách nhân viên
+      });
+    return () => {
+      active = false;
+    };
+  }, [isManager]);
+
   const totalPages = Math.max(1, Math.ceil(totalSales / PAGE_SIZE));
 
   return (
@@ -664,16 +705,30 @@ export function SalesPosView() {
                         onClick={() => openPicker(m)}
                         className="flex w-full cursor-pointer items-center justify-between gap-3 px-card-ui py-3 text-left transition-colors hover:bg-ink/[0.03] disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        <div className="min-w-0">
-                          <p className="truncate text-ui-headline text-ink">
-                            {m.medicineName}
-                          </p>
-                          <p className="text-ui-subhead text-ink-2">
-                            ĐVT: {m.baseUnit} · Khả dụng:{" "}
-                            <span className="font-medium tabular-nums">
-                              {m.availableQuantity}
-                            </span>
-                          </p>
+                        <div className="flex min-w-0 items-center gap-3">
+                          {m.imageUrl ? (
+                            <img
+                              src={m.imageUrl}
+                              alt={m.medicineName}
+                              className="h-10 w-10 shrink-0 rounded-ui-control border border-hairline bg-surface object-cover"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-ui-control border border-hairline bg-canvas-subtle text-ink-3">
+                              <Icon name="medication" size={20} />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="truncate text-ui-headline text-ink">
+                              {m.medicineName}
+                            </p>
+                            <p className="text-ui-subhead text-ink-2">
+                              ĐVT: {m.baseUnit} · Khả dụng:{" "}
+                              <span className="font-medium tabular-nums">
+                                {m.availableQuantity}
+                              </span>
+                            </p>
+                          </div>
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-1">
                           <span className="text-ui-headline tabular-nums text-ink">
@@ -996,6 +1051,7 @@ export function SalesPosView() {
                       <tr>
                         <th scope="col">Mã Đơn</th>
                         <th scope="col">Ngày Tạo</th>
+                        <th scope="col">Người Lập Đơn</th>
                         <th scope="col">Trạng Thái</th>
                         <th scope="col">Thanh Toán</th>
                         <th scope="col" data-align="end">
@@ -1019,6 +1075,9 @@ export function SalesPosView() {
                           </td>
                           <td className="tabular-nums text-ink-2">
                             {formatDateTime(s.createdAt)}
+                          </td>
+                          <td className="text-ink-2">
+                            {getSellerLabel(s.creatorUserId, s.creatorUsername)}
                           </td>
                           <td>
                             <Badge
@@ -1140,6 +1199,9 @@ export function SalesPosView() {
                         {s.customerPhone && (
                           <Badge tone="info">KH: {s.customerPhone}</Badge>
                         )}
+                        <Badge tone="neutral">
+                          Lập đơn: {getSellerLabel(s.creatorUserId, s.creatorUsername)}
+                        </Badge>
                         <span className="text-ui-caption tabular-nums text-ink-3">
                           {formatDateTime(s.createdAt)}
                         </span>
@@ -1602,6 +1664,9 @@ export function SalesPosView() {
                 {detailOrder.customerPhone && (
                   <Badge tone="info">KH: {detailOrder.customerPhone}</Badge>
                 )}
+                <Badge tone="neutral">
+                  Người lập đơn: {getSellerLabel(detailOrder.creatorUserId, detailOrder.creatorUsername)}
+                </Badge>
               </div>
 
               <div className="divide-y divide-hairline rounded-ui-control border border-hairline bg-canvas-subtle">
@@ -1672,6 +1737,14 @@ export function SalesPosView() {
                               : ""}
                             {formatDateTime(p.paidAt)}
                           </p>
+                          <p className="text-ui-caption text-ink-2">
+                            Người thu:{" "}
+                            {p.createdBy
+                              ? getSellerLabel(p.createdBy)
+                              : p.method === "PAYOS"
+                              ? "Hệ thống (PayOS)"
+                              : "—"}
+                          </p>
                         </div>
                         <div className="text-right">
                           <p className="text-ui-headline tabular-nums text-ink">
@@ -1717,6 +1790,30 @@ export function SalesPosView() {
                 Mã đơn #{invoiceData.saleId} ·{" "}
                 {formatDateTime(invoiceData.issuedAt)}
               </p>
+              <p className="text-ui-caption text-ink-2">
+                Người lập đơn:{" "}
+                {getSellerLabel(
+                  invoiceData.cashier?.userId,
+                  invoiceData.cashier?.username
+                )}
+              </p>
+              {(() => {
+                const paidPayments = (invoiceData.payments ?? []).filter(
+                  (p) => p.paymentStatus === "PAID"
+                );
+                const latestPaid = paidPayments[paidPayments.length - 1];
+                if (!latestPaid) return null;
+                const collector = latestPaid.createdBy
+                  ? getSellerLabel(latestPaid.createdBy)
+                  : latestPaid.method === "PAYOS"
+                  ? "Hệ thống (PayOS)"
+                  : "—";
+                return (
+                  <p className="text-ui-caption text-ink-2">
+                    Người thu: {collector}
+                  </p>
+                );
+              })()}
             </div>
             <div className="divide-y divide-hairline border-y border-hairline">
               {invoiceData.lines.map((l, idx) => (

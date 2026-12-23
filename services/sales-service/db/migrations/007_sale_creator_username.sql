@@ -1,0 +1,2 @@
+ALTER TABLE sales
+  ADD COLUMN IF NOT EXISTS creator_username VARCHAR(150);

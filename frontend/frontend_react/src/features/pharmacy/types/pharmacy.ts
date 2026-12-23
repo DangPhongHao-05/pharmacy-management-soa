@@ -11,6 +11,7 @@ export interface MedicineCatalog {
   baseUnit: string;
   salePrice: number;
   status: "ACTIVE" | "INACTIVE" | string;
+  imageUrl?: string | null;
   category?: MedicineCategory | null;
 }
 
@@ -38,6 +39,7 @@ export interface MedicineStockSummary {
   medicineName: string;
   baseUnit: string;
   status: string;
+  imageUrl?: string | null;
   totalQuantity: number;
   availableQuantity: number;
   expiredQuantity: number;
@@ -182,6 +184,7 @@ export interface SaleOrder {
   stockDeductedAt?: string | null;
   createdAt: string;
   creatorUserId: number;
+  creatorUsername?: string | null;
   customerId?: string | null;
   customerPhone?: string | null;
   details?: SaleDetail[];
@@ -271,6 +274,7 @@ export interface InvoicePayload {
   invoiceNumber: string;
   issuedAt: string;
   saleId: number;
+  cashier?: { userId: number; username?: string | null };
   lines: SaleDetail[];
   subtotal: number;
   discountAmount: number;

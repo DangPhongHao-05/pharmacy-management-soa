@@ -6,6 +6,7 @@ namespace Core_Service.DTOs
         public string MedicineName { get; set; } = string.Empty;
         public string BaseUnit { get; set; } = string.Empty;
         public string Status { get; set; } = string.Empty;
+        public string? ImageUrl { get; set; }
         public int TotalQuantity { get; set; }
         public int AvailableQuantity { get; set; } // Tổng tồn các lô chưa hết hạn
         public int ExpiredQuantity { get; set; }   // Tổng tồn các lô đã hết hạn
