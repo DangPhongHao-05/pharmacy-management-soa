@@ -9,8 +9,6 @@ public final class ClientConstant {
 			List.of(
 					"http://localhost:5173",
 					"http://localhost:8000",
-					"https://iclass.website",
-					"https://class-management-system-frontend.fly.dev",
 					"http://localhost:3200"
 			)
 	);

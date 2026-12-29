@@ -9,13 +9,38 @@ import * as SaleDetailModel from '../models/saleDetail.model.js';
 import * as PaymentModel from '../models/payment.model.js';
 import * as InvoiceModel from '../models/invoice.model.js';
 import * as PaymentIntentModel from '../models/paymentIntent.model.js';
+import * as CustomerModel from '../models/customer.model.js';
+import * as PointTransactionModel from '../models/pointTransaction.model.js';
 import * as coreService from '../clients/coreService.client.js';
+import { POINT_TRANSACTION_TYPE } from '../constants/pointTransactionType.js';
 import { issueInvoice } from './invoice.service.js';
 import { cancelActivePayosIntentForSale } from './payos.service.js';
 import {
   awardPointsForSaleInTransaction,
   notifyPointsEarned,
 } from './loyalty.service.js';
+
+/**
+ * Hoàn kho bù trừ (Saga compensation) nếu giao dịch DB rollback sau khi Core đã trừ kho.
+ * @param {number} saleId
+ * @param {number} userId
+ * @param {{ stockDeducted: boolean }} state
+ */
+export async function compensateStockDeduction(saleId, userId, state) {
+  if (!state?.stockDeducted) return;
+  try {
+    await coreService.restoreStockForSale({
+      saleId,
+      userId,
+      reason: 'Compensation: DB transaction rollback',
+    });
+  } catch (restoreError) {
+    console.error(
+      `[sales-service] LỖI NGHIÊM TRỌNG: Không thể hoàn kho bù trừ cho sale ${saleId} sau rollback:`,
+      restoreError,
+    );
+  }
+}
 
 /**
  * Chốt phiếu bán: trừ tồn kho theo lô (Core Service) rồi cập nhật COMPLETED + phát hành hóa đơn.
@@ -25,9 +50,10 @@ import {
  * @param {object} sale phiếu bán đã khoá (findByIdForUpdate)
  * @param {number} userId người thực hiện (ghi vào stock_movements qua Core)
  * @param {import('pg').PoolClient} client
- * @returns {Promise<{ sale: object, invoice: object }>}
+ * @param {{ stockDeducted: boolean }} [compensationState]
+ * @returns {Promise<{ sale: object, invoice: object, loyalty?: object|null }>}
  */
-export async function settleSaleInTransaction(sale, userId, client) {
+export async function settleSaleInTransaction(sale, userId, client, compensationState = null) {
   const details = await SaleDetailModel.findBySaleId(sale.id, client);
 
   if (details.length === 0) {
@@ -46,6 +72,11 @@ export async function settleSaleInTransaction(sale, userId, client) {
       quantity: detail.quantityBase,
     })),
   });
+
+  if (compensationState) {
+    compensationState.stockDeducted = true;
+    compensationState.saleId = sale.id;
+  }
 
   const settledAt = new Date();
 
@@ -107,6 +138,8 @@ export async function addPayment({ saleId, userId, payload, idempotencyKey }) {
       return buildResult(existing, true);
     }
   }
+
+  const compensationState = { stockDeducted: false, saleId };
 
   try {
     const result = await withTransaction(async (client) => {
@@ -170,7 +203,7 @@ export async function addPayment({ saleId, userId, payload, idempotencyKey }) {
       );
 
       if (settlesSale) {
-        const settled = await settleSaleInTransaction(sale, userId, client);
+        const settled = await settleSaleInTransaction(sale, userId, client, compensationState);
         return {
           payment,
           sale: settled.sale,
@@ -210,6 +243,8 @@ export async function addPayment({ saleId, userId, payload, idempotencyKey }) {
 
     return result;
   } catch (error) {
+    await compensateStockDeduction(saleId, userId, compensationState);
+
     // Hai request song song cùng Idempotency-Key: request sau thua ở UNIQUE → trả bản ghi thắng.
     if (error?.code === '23505' && idempotencyKey) {
       const existing = await PaymentModel.findByIdempotencyKey(idempotencyKey);
@@ -285,4 +320,73 @@ export async function cancelSale({ saleId }) {
   void cancelActivePayosIntentForSale(saleId, 'Hủy phiếu bán');
 
   return cancelledSale;
+}
+
+/**
+ * Hoàn tiền / trả hàng cho phiếu bán đã COMPLETED & PAID (chỉ MANAGER).
+ * - Hoàn kho theo đúng các lô đã xuất qua Core gRPC RestoreStockForSale.
+ * - Đánh dấu sales = CANCELLED / REFUNDED, payments PAID = REFUNDED.
+ * - Thu hồi điểm tích luỹ đã cộng cho đơn này (nếu có, không để điểm âm).
+ *
+ * @param {{ saleId: number, userId: number, reason?: string|null }} params
+ */
+export async function refundSale({ saleId, userId, reason = null }) {
+  const refundNote = reason || 'Hoàn tiền / trả hàng';
+
+  return withTransaction(async (client) => {
+    const sale = await SaleModel.findByIdForUpdate(saleId, client);
+
+    if (!sale) {
+      throw new NotFoundError(`Không tìm thấy phiếu bán id = ${saleId}.`);
+    }
+
+    if (
+      sale.status !== SALE_STATUS.COMPLETED ||
+      sale.paymentStatus !== SALE_PAYMENT_STATUS.PAID
+    ) {
+      throw new ConflictError(
+        'Chỉ có thể hoàn tiền phiếu bán đã hoàn tất và đã thanh toán đủ (COMPLETED / PAID).',
+        { code: 'INVALID_STATE' },
+      );
+    }
+
+    await coreService.restoreStockForSale({
+      saleId,
+      userId,
+      reason: refundNote,
+    });
+
+    const updatedSale = await SaleModel.updateAfterPayment(
+      saleId,
+      {
+        status: SALE_STATUS.CANCELLED,
+        paymentStatus: SALE_PAYMENT_STATUS.REFUNDED,
+      },
+      client,
+    );
+
+    const refundedPayments = await PaymentModel.markRefundedBySaleId(saleId, client);
+
+    const earnedTx = await PointTransactionModel.findEarnBySaleId(saleId, client);
+    if (earnedTx && earnedTx.pointsChange > 0 && sale.customerId) {
+      const customer = await CustomerModel.findByIdForUpdate(sale.customerId, client);
+      if (customer && customer.totalPoints > 0) {
+        const deductPoints = Math.min(earnedTx.pointsChange, customer.totalPoints);
+        await PointTransactionModel.create(
+          {
+            customerId: customer.id,
+            saleId,
+            pointsChange: -deductPoints,
+            type: POINT_TRANSACTION_TYPE.ADJUST,
+            orderAmountCents: 0,
+            note: `Thu hồi điểm do hoàn tiền hoá đơn #${saleId}`,
+          },
+          client,
+        );
+        await CustomerModel.adjustPoints(customer.id, -deductPoints, client);
+      }
+    }
+
+    return { sale: updatedSale, payments: refundedPayments };
+  });
 }

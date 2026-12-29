@@ -4,13 +4,20 @@ import { closePool } from './config/db.js';
 import { closeCoreClient } from './clients/coreService.client.js';
 import { isZaloBotConfigured } from './clients/zaloBot.client.js';
 import { startZaloPolling, stopZaloPolling } from './services/zaloPolling.service.js';
+import { initZaloWebhookOnStartup } from './services/zaloWebhook.service.js';
+import { startSweeper, stopSweeper } from './services/sweeper.service.js';
 
 const app = createApp();
 
 const server = app.listen(env.port, () => {
   console.log(`[sales-service] Listening on http://localhost:${env.port} (${env.nodeEnv})`);
-  if (env.zaloBotMode === 'polling' && isZaloBotConfigured()) {
+  if (env.zaloBotMode === 'webhook' && isZaloBotConfigured()) {
+    void initZaloWebhookOnStartup();
+  } else if (env.zaloBotMode === 'polling' && isZaloBotConfigured()) {
     startZaloPolling();
+  }
+  if (env.nodeEnv !== 'test') {
+    startSweeper();
   }
 });
 
@@ -30,6 +37,7 @@ async function shutdown(signal) {
 
   server.close(async () => {
     try {
+      stopSweeper();
       await stopZaloPolling();
       await closePool();
       closeCoreClient();

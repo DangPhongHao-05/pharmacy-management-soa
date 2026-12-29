@@ -208,6 +208,20 @@ test('validateCreateSalePayload: chuẩn hoá customerPhone và customerName tu�
     () => validateCreateSalePayload({ items: [validItem()], customerPhone: '12345' }),
     ValidationError,
   );
+
+  // redeemPoints hợp lệ khi có customerPhone
+  const withRedeem = validateCreateSalePayload({
+    items: [validItem()],
+    customerPhone: '0901234567',
+    redeemPoints: 5,
+  });
+  assert.equal(withRedeem.redeemPoints, 5);
+
+  // redeemPoints > 0 nhưng thiếu customerPhone => lỗi
+  assert.throws(
+    () => validateCreateSalePayload({ items: [validItem()], redeemPoints: 5 }),
+    ValidationError,
+  );
 });
 
 test('validateUuid: chỉ chấp nhận UUID hợp lệ', () => {

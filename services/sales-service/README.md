@@ -57,6 +57,8 @@ PAYOS_MIN_AMOUNT=1000
 ZALO_BOT_TOKEN=
 ZALO_BOT_API_BASE_URL=https://bot-api.zaloplatforms.com
 ZALO_WEBHOOK_SECRET=
+ZALO_WEBHOOK_URL=        # tùy chọn; mặc định <PUBLIC_URL>/api/sale/webhooks/zalo nếu là https://
+ZALO_WEBHOOK_AUTO_REGISTER=true
 ZALO_BOT_MODE=webhook   # webhook | polling | off
 ZALO_BOT_TIMEOUT_MS=10000
 LOYALTY_VND_PER_POINT=10000
@@ -113,7 +115,18 @@ curl http://localhost:3000/health
 | POST | `/api/customers/:customerId/points/adjust` | Điều chỉnh điểm thủ công (bắt buộc `note`) |
 | GET | `/api/customers/:customerId/zalo-otp` | Xem mã OTP 6 số đang hiệu lực để liên kết Zalo |
 | POST | `/api/customers/:customerId/zalo-otp` | Cấp (hoặc tạo lại) mã OTP 6 số liên kết Zalo |
-| POST | `/api/webhooks/zalo` | **Public** — Webhook nhận tin từ Zalo Bot Platform |
+| POST | `/api/sale/webhooks/zalo` (alias `/api/webhooks/zalo`) | **Public** — Webhook nhận tin từ Zalo Bot Platform (Fast ACK + dedupe) |
+| GET | `/api/sale/zalo/webhook` | **MANAGER** — Xem trạng thái bot & webhook trên Zalo Bot Platform |
+| POST | `/api/sale/zalo/webhook/register` | **MANAGER** — Đăng ký / cập nhật URL webhook (HTTPS) |
+| DELETE | `/api/sale/zalo/webhook` | **MANAGER** — Hủy đăng ký webhook hiện tại |
+
+### Quản lý Zalo Bot Webhook qua CLI
+
+```bash
+npm run zalo:webhook -- https://<domain-cua-ban>/api/sale/webhooks/zalo
+npm run zalo:webhook:info
+npm run zalo:webhook:delete
+```
 
 ### Ví dụ: lập phiếu bán
 

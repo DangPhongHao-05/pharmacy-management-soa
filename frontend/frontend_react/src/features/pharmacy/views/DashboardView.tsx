@@ -10,6 +10,7 @@ import {
   Spinner,
 } from "@/components/ui";
 import { useAuth } from "@/features/auth/context/AuthContext";
+import { isManagerRole } from "@/features/auth/utils/roles";
 import { coreApi } from "../api/coreApi";
 import { reportingApi } from "../api/reportingApi";
 import { salesApi } from "../api/salesApi";
@@ -31,28 +32,51 @@ export function DashboardView() {
   const [isFallback, setIsFallback] = useState(false);
 
   const displayName = user?.display_name || user?.username || "Dược sĩ";
+  const isManager = isManagerRole(user?.role);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [rep, salesPage, exp] = await Promise.all([
-        reportingApi.getSummaryWithFallback({ days: 7 }),
-        salesApi
-          .listSales({ limit: 5 })
-          .catch(() => ({ items: [], total: 0, limit: 5, offset: 0 })),
-        coreApi.getExpiringAlerts(90).catch(() => []),
-      ]);
-      setSummary(rep.summary);
-      setIsFallback(rep.isFallback);
-      setRecentSales(salesPage.items);
-      setExpiring(exp);
+      if (isManager) {
+        const [rep, salesPage, exp] = await Promise.all([
+          reportingApi.getSummaryWithFallback({ days: 7, completedOnly: true }),
+          salesApi
+            .listSales({ limit: 5 })
+            .catch(() => ({ items: [], total: 0, limit: 5, offset: 0 })),
+          coreApi.getExpiringAlerts(90).catch(() => []),
+        ]);
+        setSummary(rep.summary);
+        setIsFallback(rep.isFallback);
+        setRecentSales(salesPage.items);
+        setExpiring(exp);
+      } else {
+        const [stocks, exp, lowStock, salesPage] = await Promise.all([
+          coreApi.getStocks().catch(() => []),
+          coreApi.getExpiringAlerts(90).catch(() => []),
+          coreApi.getLowStockAlerts(50).catch(() => []),
+          salesApi
+            .listSales({ limit: 5 })
+            .catch(() => ({ items: [], total: 0, limit: 5, offset: 0 })),
+        ]);
+        setSummary({
+          todayRevenue: 0,
+          monthRevenue: 0,
+          todayOrders: salesPage.total,
+          totalMedicines: stocks.length,
+          expiringSoonCount: exp.length,
+          lowStockCount: lowStock.length,
+        });
+        setIsFallback(false);
+        setRecentSales(salesPage.items);
+        setExpiring(exp);
+      }
     } catch (err) {
       setError(getErrorMessage(err, "Không thể tải dữ liệu tổng quan."));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isManager]);
 
   useEffect(() => {
     const id = window.setTimeout(() => void load(), 0);
@@ -149,22 +173,42 @@ export function DashboardView() {
 
           {/* Clickable KPI Stats Row */}
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-            <button
-              type="button"
-              onClick={() => navigate("/reports")}
-              className="lg-ui-card lg-ui-card--pad flex cursor-pointer flex-col gap-1 text-left transition-colors hover:border-hairline-strong"
-            >
-              <div className="flex items-center justify-between text-ui-callout text-ink-2">
-                <span>Doanh thu hôm nay</span>
-                <Icon name="payments" size={16} className="text-ink-3" />
-              </div>
-              <div className="flex items-baseline gap-2">
-                <span className="truncate text-ui-metric tabular-nums text-ink">
-                  {formatVnd(summary?.todayRevenue ?? 0)}
-                </span>
-              </div>
-              <p className="text-ui-caption text-ink-3">Xem báo cáo →</p>
-            </button>
+            {isManager ? (
+              <button
+                type="button"
+                onClick={() => navigate("/reports")}
+                className="lg-ui-card lg-ui-card--pad flex cursor-pointer flex-col gap-1 text-left transition-colors hover:border-hairline-strong"
+              >
+                <div className="flex items-center justify-between text-ui-callout text-ink-2">
+                  <span>Doanh thu hôm nay</span>
+                  <Icon name="payments" size={16} className="text-ink-3" />
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className="truncate text-ui-metric tabular-nums text-ink">
+                    {formatVnd(summary?.todayRevenue ?? 0)}
+                  </span>
+                </div>
+                <p className="text-ui-caption text-ink-3">Xem báo cáo →</p>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate("/medicines")}
+                className="lg-ui-card lg-ui-card--pad flex cursor-pointer flex-col gap-1 text-left transition-colors hover:border-hairline-strong"
+              >
+                <div className="flex items-center justify-between text-ui-callout text-ink-2">
+                  <span>Danh mục thuốc</span>
+                  <Icon name="medication" size={16} className="text-ink-3" />
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className="truncate text-ui-metric tabular-nums text-ink">
+                    {summary?.totalMedicines ?? 0}
+                  </span>
+                  <span className="text-ui-subhead text-ink-2">loại</span>
+                </div>
+                <p className="text-ui-caption text-ink-3">Xem danh mục →</p>
+              </button>
+            )}
 
             <button
               type="button"
@@ -172,7 +216,7 @@ export function DashboardView() {
               className="lg-ui-card lg-ui-card--pad flex cursor-pointer flex-col gap-1 text-left transition-colors hover:border-hairline-strong"
             >
               <div className="flex items-center justify-between text-ui-callout text-ink-2">
-                <span>Đơn bán hôm nay</span>
+                <span>{isManager ? "Đơn bán hôm nay" : "Tổng đơn bán"}</span>
                 <Icon
                   name="add_shopping_cart"
                   size={16}
@@ -186,7 +230,9 @@ export function DashboardView() {
                 <span className="text-ui-subhead text-ink-2">đơn</span>
               </div>
               <p className="truncate text-ui-caption tabular-nums text-ink-3">
-                Tháng: {formatVnd(summary?.monthRevenue ?? 0)} →
+                {isManager
+                  ? `Tháng: ${formatVnd(summary?.monthRevenue ?? 0)} →`
+                  : "Mở màn POS →"}
               </p>
             </button>
 
@@ -269,14 +315,16 @@ export function DashboardView() {
               >
                 Nhà cung cấp
               </Button>
-              <Button
-                variant="outlined"
-                size="sm"
-                icon="analytics"
-                onClick={() => navigate("/reports")}
-              >
-                Xem báo cáo
-              </Button>
+              {isManager && (
+                <Button
+                  variant="outlined"
+                  size="sm"
+                  icon="analytics"
+                  onClick={() => navigate("/reports")}
+                >
+                  Xem báo cáo
+                </Button>
+              )}
             </div>
           </UICard>
 

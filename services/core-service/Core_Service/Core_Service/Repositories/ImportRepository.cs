@@ -2,6 +2,7 @@
 using Core_Service.Data;
 using Core_Service.Interfaces.Repositories;
 using Core_Service.Models;
+using Core_Service.Utils;
 using Microsoft.EntityFrameworkCore;
 
 namespace Core_Service.Repositories
@@ -59,23 +60,69 @@ namespace Core_Service.Repositories
             await _context.SaveChangesAsync();
         }
 
-        public async Task ConfirmImportTransactionAsync(ImportReceipt receipt, long userId)
+        public async Task<bool> SupplierExistsAsync(long supplierId)
         {
+            return await _context.Suppliers.AsNoTracking().AnyAsync(s => s.Id == supplierId);
+        }
+
+        public async Task<List<Medicine>> GetMedicinesByIdsAsync(IEnumerable<long> medicineIds)
+        {
+            var ids = medicineIds.Distinct().ToList();
+            return await _context.Medicines
+                .AsNoTracking()
+                .Where(m => ids.Contains(m.Id))
+                .ToListAsync();
+        }
+
+        public async Task ConfirmImportTransactionAsync(long receiptId, long userId)
+        {
+            var today = VietnamTime.Today();
+
             // Bắt đầu Database Transaction
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
+                // Khóa dòng phiếu nhập để chống xác nhận trùng (double-confirm) đồng thời
+                var receipt = await _context.ImportReceipts
+                    .FromSqlInterpolated($"SELECT * FROM import_receipts WHERE id = {receiptId} FOR UPDATE")
+                    .FirstOrDefaultAsync();
+
+                if (receipt == null)
+                    throw new KeyNotFoundException($"Không tìm thấy phiếu nhập ID = {receiptId}");
+
+                if (receipt.Status != "PENDING")
+                    throw new InvalidOperationException("Phiếu nhập không ở trạng thái PENDING hoặc đã được xác nhận trước đó.");
+
+                var details = await _context.ImportDetails
+                    .Where(d => d.ImportId == receiptId)
+                    .OrderBy(d => d.MedicineId)
+                    .ThenBy(d => d.BatchNumber)
+                    .ToListAsync();
+
+                if (details.Count == 0)
+                    throw new InvalidOperationException("Phiếu nhập rỗng, không thể xác nhận.");
+
+                foreach (var detail in details)
+                {
+                    if (detail.ExpiryDate <= today)
+                        throw new InvalidOperationException($"Lô '{detail.BatchNumber}' có hạn sử dụng ({detail.ExpiryDate:yyyy-MM-dd}) không hợp lệ (phải lớn hơn ngày hiện tại).");
+                }
+
                 // 1. Cập nhật trạng thái phiếu nhập
                 receipt.Status = "CONFIRMED";
                 _context.ImportReceipts.Update(receipt);
 
                 // 2. Duyệt từng chi tiết để Upsert lô thuốc & Ghi thẻ kho
-                foreach (var detail in receipt.ImportDetails)
+                foreach (var detail in details)
                 {
-                    // Kiểm tra lô thuốc đã tồn tại theo (medicine_id, batch_number) chưa
+                    // Khóa dòng lô thuốc theo (medicine_id, batch_number) để tránh lost-update
                     var batch = await _context.MedicineBatches
-                        .FirstOrDefaultAsync(b => b.MedicineId == detail.MedicineId
-                                               && b.BatchNumber == detail.BatchNumber);
+                        .FromSqlInterpolated($@"
+                            SELECT * FROM medicine_batches
+                            WHERE medicine_id = {detail.MedicineId}
+                              AND batch_number = {detail.BatchNumber}
+                            FOR UPDATE")
+                        .FirstOrDefaultAsync();
 
                     if (batch == null)
                     {

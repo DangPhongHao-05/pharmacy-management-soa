@@ -83,15 +83,101 @@ const HISTORY_PHONE_PATTERN = /^\/?(?:lichsu|lịch\s*sử)\s+(\S+)$/i;
 const UNLINK_ALL_PATTERN = /^\/?(?:huylienket|hủy\s*liên\s*kết|huỷ\s*liên\s*kết)\s+(?:tatca|all|tất\s*cả)$/i;
 const UNLINK_PHONE_PATTERN = /^\/?(?:huylienket|hủy\s*liên\s*kết|huỷ\s*liên\s*kết)\s+(\S+)$/i;
 
+const webhookDedupeCache = new Map();
+const WEBHOOK_DEDUPE_MAX_SIZE = 5000;
+const WEBHOOK_DEDUPE_PRUNE_THRESHOLD = 1000;
+
+/**
+ * Trích xuất khóa chống xử lý trùng cho sự kiện webhook Zalo.
+ * @param {object} payload
+ * @returns {string|null}
+ */
+export function extractEventDedupeKey(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  const body =
+    payload.result && typeof payload.result === 'object' && !Array.isArray(payload.result)
+      ? payload.result
+      : payload;
+
+  const rawKey =
+    body.message?.message_id ??
+    body.message?.msg_id ??
+    body.update_id ??
+    null;
+
+  if (rawKey === null || rawKey === undefined) return null;
+  const key = String(rawKey).trim();
+  return key || null;
+}
+
+/**
+ * Kiểm tra xem sự kiện webhook có bị trùng trong cửa sổ TTL hay không.
+ * Nếu chưa trùng thì lưu khóa vào cache bộ nhớ.
+ *
+ * @param {string|null} key
+ * @param {number} [ttlMs]
+ * @returns {boolean}
+ */
+export function isDuplicateWebhookEvent(key, ttlMs = 300_000) {
+  if (!key) return false;
+  const now = Date.now();
+
+  if (webhookDedupeCache.size > WEBHOOK_DEDUPE_PRUNE_THRESHOLD) {
+    for (const [entryKey, expiresAt] of webhookDedupeCache.entries()) {
+      if (expiresAt <= now) {
+        webhookDedupeCache.delete(entryKey);
+      }
+    }
+  }
+
+  const existingExpiry = webhookDedupeCache.get(key);
+  if (existingExpiry !== undefined && existingExpiry > now) {
+    return true;
+  }
+
+  if (webhookDedupeCache.size >= WEBHOOK_DEDUPE_MAX_SIZE) {
+    const oldestKey = webhookDedupeCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      webhookDedupeCache.delete(oldestKey);
+    }
+  }
+
+  webhookDedupeCache.set(key, now + ttlMs);
+  return false;
+}
+
+/**
+ * Xóa cache chống trùng webhook (chủ yếu dùng trong unit test).
+ */
+export function clearWebhookDedupeCache() {
+  webhookDedupeCache.clear();
+}
+
 /**
  * Xác thực header `X-Bot-Api-Secret-Token` của webhook Zalo Bot.
- * Nếu `expectedSecret` để trống thì bỏ qua (phục vụ test/dev nhanh).
+ * Nếu `expectedSecret` để trống: bỏ qua khi `requireSecret` = false, ngược lại trả 503.
  *
  * @param {string | undefined} headerValue
  * @param {string | null} [expectedSecret]
+ * @param {{ requireSecret?: boolean }} [options]
  */
-export function verifyZaloWebhookSecret(headerValue, expectedSecret = env.zaloWebhookSecret) {
-  if (!expectedSecret) return;
+export function verifyZaloWebhookSecret(
+  headerValue,
+  expectedSecret = env.zaloWebhookSecret,
+  { requireSecret = false } = {},
+) {
+  if (!expectedSecret) {
+    if (requireSecret) {
+      throw new AppError(
+        'Chưa cấu hình ZALO_WEBHOOK_SECRET bắt buộc cho webhook Zalo ở môi trường production.',
+        {
+          statusCode: 503,
+          code: 'ZALO_WEBHOOK_SECRET_REQUIRED',
+        },
+      );
+    }
+    return;
+  }
 
   const actual = String(headerValue ?? '');
   const expectedBuf = Buffer.from(expectedSecret, 'utf8');

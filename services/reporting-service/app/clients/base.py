@@ -5,7 +5,7 @@ import httpx
 
 from app.config import Settings
 
-FORWARDED_HEADERS = ("authorization", "x-user-id", "x-username", "x-role")
+FORWARDED_HEADERS = ("authorization", "x-user-id", "x-username", "x-role", "x-user-role")
 
 
 class UpstreamServiceError(Exception):

@@ -77,6 +77,7 @@ class StaffPerformanceItem(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     userId: int
+    username: str | None = None
     orders: int
     cancelledOrders: int
     totalDiscount: float
@@ -294,6 +295,7 @@ class ProfitAnalyticsResponse(BaseModel):
     totalImportSpend: float
     netCashFlow: float
     estimatedCostLinesCount: int
+    isTruncated: bool = False
     dailySeries: list[ProfitSeriesPointResponse]
     topProfitMedicines: list[MedicineProfitItem]
     topMarginMedicines: list[MedicineProfitItem]

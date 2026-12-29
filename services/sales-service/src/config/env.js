@@ -27,6 +27,11 @@ const toPositiveInt = (value, fallback) => {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 };
 
+const toNonNegativeInt = (value, fallback) => {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+};
+
 const port = Number(process.env.SOA_PHARMACY_MANAGEMENT_SALES_PORT ?? 8300);
 const publicUrl = (
   process.env.SOA_PHARMACY_MANAGEMENT_SALES_PUBLIC_URL ??
@@ -99,6 +104,15 @@ export const env = {
     process.env.ZALO_BOT_API_BASE_URL ?? "https://bot-api.zaloplatforms.com"
   ).replace(/\/+$/, ""),
   zaloWebhookSecret: process.env.ZALO_WEBHOOK_SECRET || null,
+  zaloWebhookUrl:
+    process.env.ZALO_WEBHOOK_URL?.trim() ||
+    (publicUrl.startsWith("https://")
+      ? `${publicUrl}/api/sale/webhooks/zalo`
+      : null),
+  zaloWebhookAutoRegister: toBoolean(
+    process.env.ZALO_WEBHOOK_AUTO_REGISTER,
+    true,
+  ),
   zaloBotMode: String(process.env.ZALO_BOT_MODE ?? "webhook")
     .trim()
     .toLowerCase(),
@@ -106,4 +120,17 @@ export const env = {
   zaloOtpTtlSeconds: toPositiveInt(process.env.ZALO_OTP_TTL_SECONDS, 300),
   zaloOtpMaxAttempts: toPositiveInt(process.env.ZALO_OTP_MAX_ATTEMPTS, 5),
   loyaltyVndPerPoint: toPositiveInt(process.env.LOYALTY_VND_PER_POINT, 10000),
+  loyaltyRedeemVndPerPoint: toPositiveInt(process.env.LOYALTY_REDEEM_VND_PER_POINT, 1000),
+  staffMaxDiscountPercent: toNonNegativeInt(
+    process.env.SOA_PHARMACY_MANAGEMENT_SALES_STAFF_MAX_DISCOUNT_PERCENT,
+    0,
+  ),
+  sweeperIntervalMs: toPositiveInt(
+    process.env.SOA_PHARMACY_MANAGEMENT_SALES_SWEEPER_INTERVAL_MS,
+    60000,
+  ),
+  pendingSaleTtlMinutes: toPositiveInt(
+    process.env.SOA_PHARMACY_MANAGEMENT_SALES_PENDING_TTL_MINUTES,
+    60,
+  ),
 };

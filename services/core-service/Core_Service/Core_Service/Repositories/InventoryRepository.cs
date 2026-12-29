@@ -3,6 +3,7 @@ using Core_Service.Data;
 using Core_Service.DTOs;
 using Core_Service.Interfaces.Repositories;
 using Core_Service.Models;
+using Core_Service.Utils;
 using Microsoft.EntityFrameworkCore;
 
 namespace Core_Service.Repositories
@@ -23,7 +24,7 @@ namespace Core_Service.Repositories
 
         public async Task<List<MedicineStockSummaryDto>> GetAllMedicineStocksAsync(string? keyword, long? categoryId)
         {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = VietnamTime.Today();
 
             var query = _context.Medicines.AsNoTracking().AsQueryable();
 
@@ -68,7 +69,7 @@ namespace Core_Service.Repositories
 
         public async Task<List<BatchDetailDto>> GetBatchesByMedicineIdAsync(long medicineId, bool onlyInStock)
         {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = VietnamTime.Today();
 
             var query = _context.MedicineBatches
                 .AsNoTracking()
@@ -97,7 +98,7 @@ namespace Core_Service.Repositories
 
         public async Task<List<ExpiryAlertBatchDto>> GetExpiryAlertsAsync(int daysThreshold)
         {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = VietnamTime.Today();
             var limitDate = today.AddDays(daysThreshold);
 
             var batches = await _context.MedicineBatches
@@ -137,7 +138,7 @@ namespace Core_Service.Repositories
 
         public async Task<List<LowStockAlertDto>> GetLowStockAlertsAsync(int minThreshold)
         {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = VietnamTime.Today();
 
             return await _context.Medicines
                 .AsNoTracking()
@@ -170,7 +171,8 @@ namespace Core_Service.Repositories
             {
                 // Khóa dòng lô thuốc để tránh xung đột cập nhật đồng thời
                 var batch = await _context.MedicineBatches
-                    .FirstOrDefaultAsync(b => b.Id == request.BatchId);
+                    .FromSqlInterpolated($"SELECT * FROM medicine_batches WHERE id = {request.BatchId} FOR UPDATE")
+                    .FirstOrDefaultAsync();
 
                 if (batch == null)
                     throw new KeyNotFoundException($"Không tìm thấy lô thuốc với ID = {request.BatchId}.");
@@ -287,12 +289,16 @@ namespace Core_Service.Repositories
 
         public async Task<DeductStockResponseDto> DeductStockForSaleAsync(DeductStockRequestDto request)
         {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = VietnamTime.Today();
             var deductedDetails = new List<DeductedBatchDetailDto>();
 
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
+                // Khóa advisory theo SaleId trong transaction để chống trừ kho trùng khi retry đồng thời
+                await _context.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_xact_lock({request.SaleId})");
+
                 // Chống trùng lặp (Idempotency): nếu SaleId này đã trừ kho rồi thì không trừ lại
                 bool alreadyDeducted = await _context.StockMovements
                     .AnyAsync(sm => sm.MovementType == "SALE" && sm.ReferenceId == request.SaleId);
@@ -302,7 +308,23 @@ namespace Core_Service.Repositories
                     throw new InvalidOperationException($"Đơn hàng SaleId = {request.SaleId} đã được xuất kho trước đó.");
                 }
 
-                // Gom nhóm theo (MedicineId, BatchId) phòng trường hợp payload gửi trùng dòng
+                // Kiểm tra thuốc tồn tại và đang kinh doanh (ACTIVE)
+                var medicineIds = request.Items.Select(i => i.MedicineId).Distinct().ToList();
+                var medicines = await _context.Medicines
+                    .AsNoTracking()
+                    .Where(m => medicineIds.Contains(m.Id))
+                    .ToDictionaryAsync(m => m.Id);
+
+                foreach (var medId in medicineIds)
+                {
+                    if (!medicines.TryGetValue(medId, out var med))
+                        throw new KeyNotFoundException($"Không tìm thấy thuốc ID = {medId}.");
+
+                    if (!string.Equals(med.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException($"Thuốc '{med.Name}' đang ngừng kinh doanh (INACTIVE), không thể xuất bán.");
+                }
+
+                // Gom nhóm và sắp xếp cố định theo (MedicineId, BatchId) để tránh deadlock
                 var groupedItems = request.Items
                     .GroupBy(i => new { i.MedicineId, i.BatchId })
                     .Select(g => new DeductStockItemDto
@@ -311,6 +333,8 @@ namespace Core_Service.Repositories
                         BatchId = g.Key.BatchId,
                         Quantity = g.Sum(x => x.Quantity)
                     })
+                    .OrderBy(i => i.MedicineId)
+                    .ThenBy(i => i.BatchId ?? 0)
                     .ToList();
 
                 foreach (var item in groupedItems)
@@ -418,6 +442,113 @@ namespace Core_Service.Repositories
                     SaleId = request.SaleId,
                     Success = true,
                     DeductedBatches = deductedDetails
+                };
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
+        }
+
+        public async Task<RestoreStockResponseDto> RestoreStockForSaleAsync(RestoreStockRequestDto request)
+        {
+            var restoredDetails = new List<RestoredBatchDetailDto>();
+
+            using var transaction = await _context.Database.BeginTransactionAsync();
+            try
+            {
+                // Khóa advisory theo SaleId trong transaction để chống hoàn kho trùng đồng thời
+                await _context.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_xact_lock({request.SaleId})");
+
+                // Dùng movement_type = 'ADJUST' (+ ReferenceId = SaleId, QuantityChange > 0)
+                // để tương thích CHECK constraint của bảng stock_movements (IMPORT, SALE, RECALL, ADJUST).
+                bool alreadyRestored = await _context.StockMovements
+                    .AnyAsync(sm => sm.MovementType == "ADJUST"
+                                 && sm.ReferenceId == request.SaleId
+                                 && sm.QuantityChange > 0);
+
+                if (alreadyRestored)
+                {
+                    await transaction.CommitAsync();
+                    return new RestoreStockResponseDto
+                    {
+                        SaleId = request.SaleId,
+                        Success = true,
+                        AlreadyRestored = true,
+                        RestoredBatches = restoredDetails
+                    };
+                }
+
+                var saleMovements = await _context.StockMovements
+                    .AsNoTracking()
+                    .Where(sm => sm.MovementType == "SALE" && sm.ReferenceId == request.SaleId)
+                    .ToListAsync();
+
+                if (saleMovements.Count == 0)
+                {
+                    await transaction.CommitAsync();
+                    return new RestoreStockResponseDto
+                    {
+                        SaleId = request.SaleId,
+                        Success = true,
+                        AlreadyRestored = false,
+                        RestoredBatches = restoredDetails
+                    };
+                }
+
+                var groupedByBatch = saleMovements
+                    .GroupBy(sm => sm.BatchId)
+                    .Select(g => new
+                    {
+                        BatchId = g.Key,
+                        RestoreQty = g.Sum(x => -x.QuantityChange)
+                    })
+                    .Where(x => x.RestoreQty > 0)
+                    .OrderBy(x => x.BatchId)
+                    .ToList();
+
+                foreach (var item in groupedByBatch)
+                {
+                    var batch = await _context.MedicineBatches
+                        .FromSqlInterpolated($"SELECT * FROM medicine_batches WHERE id = {item.BatchId} FOR UPDATE")
+                        .FirstOrDefaultAsync();
+
+                    if (batch == null)
+                        throw new KeyNotFoundException($"Không tìm thấy lô thuốc ID = {item.BatchId} để hoàn kho.");
+
+                    batch.Quantity += item.RestoreQty;
+
+                    _context.StockMovements.Add(new StockMovement
+                    {
+                        BatchId = batch.Id,
+                        MovementType = "ADJUST",
+                        QuantityChange = item.RestoreQty,
+                        ReferenceId = request.SaleId,
+                        CreatedBy = request.UserId,
+                        CreatedAt = DateTime.UtcNow
+                    });
+
+                    restoredDetails.Add(new RestoredBatchDetailDto
+                    {
+                        MedicineId = batch.MedicineId,
+                        BatchId = batch.Id,
+                        BatchNumber = batch.BatchNumber,
+                        RestoredQuantity = item.RestoreQty,
+                        CurrentQuantity = batch.Quantity
+                    });
+                }
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                return new RestoreStockResponseDto
+                {
+                    SaleId = request.SaleId,
+                    Success = true,
+                    AlreadyRestored = false,
+                    RestoredBatches = restoredDetails
                 };
             }
             catch

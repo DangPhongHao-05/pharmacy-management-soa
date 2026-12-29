@@ -9,7 +9,7 @@ import * as SaleModel from '../models/sale.model.js';
 import * as PaymentModel from '../models/payment.model.js';
 import * as PaymentIntentModel from '../models/paymentIntent.model.js';
 import { verifyPayload } from '../clients/payos.client.js';
-import { settleSaleInTransaction } from './payment.service.js';
+import { settleSaleInTransaction, compensateStockDeduction } from './payment.service.js';
 import { notifyPointsEarned } from './loyalty.service.js';
 
 /**
@@ -77,6 +77,7 @@ export async function handlePayosWebhook(body) {
  * @returns {Promise<{ status: string, intentId: number, sale?: object, invoice?: object, payment?: object, reason?: string }>}
  */
 export async function settlePaidIntent(intent, { reference = null } = {}) {
+  const compensationState = { stockDeducted: false };
   try {
     const result = await withTransaction(async (client) => {
       // Khoá sale trước intent để cùng thứ tự khoá với createPayosPayment/cancelSale,
@@ -134,7 +135,12 @@ export async function settlePaidIntent(intent, { reference = null } = {}) {
       );
 
       // Chốt đơn đúng luồng cũ: trừ kho gRPC + hóa đơn trong cùng transaction.
-      const settled = await settleSaleInTransaction(sale, lockedIntent.createdBy, client);
+      const settled = await settleSaleInTransaction(
+        sale,
+        lockedIntent.createdBy,
+        client,
+        compensationState,
+      );
 
       await PaymentIntentModel.markStatus(
         lockedIntent.id,
@@ -164,6 +170,8 @@ export async function settlePaidIntent(intent, { reference = null } = {}) {
 
     return result;
   } catch (error) {
+    await compensateStockDeduction(intent.saleId, intent.createdBy, compensationState);
+
     // Lỗi hạ tầng → để PayOS retry (không đánh dấu mất tiền).
     if (error instanceof UpstreamError) throw error;
 

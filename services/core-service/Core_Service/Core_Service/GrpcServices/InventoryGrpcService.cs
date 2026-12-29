@@ -55,9 +55,55 @@ namespace Core_Service.GrpcServices
             }
             catch (Exception ex)
             {
-                // Trả về lỗi nghiệp vụ (hết hàng, hết hạn...) để Express bắt được
-                throw new RpcException(new Status(StatusCode.FailedPrecondition, ex.Message));
+                throw MapToRpcException(ex);
             }
         }
+
+        public override async Task<RestoreStockReply> RestoreStockForSale(
+            RestoreStockRequest request, ServerCallContext context)
+        {
+            try
+            {
+                var dto = new RestoreStockRequestDto
+                {
+                    SaleId = request.SaleId,
+                    UserId = request.UserId,
+                    Reason = request.Reason
+                };
+
+                var result = await _inventoryService.RestoreStockForSaleAsync(dto);
+
+                var reply = new RestoreStockReply
+                {
+                    SaleId = result.SaleId,
+                    Success = result.Success,
+                    AlreadyRestored = result.AlreadyRestored
+                };
+
+                reply.RestoredBatches.AddRange(result.RestoredBatches.Select(b => new RestoredBatchInfo
+                {
+                    MedicineId = b.MedicineId,
+                    BatchId = b.BatchId,
+                    BatchNumber = b.BatchNumber,
+                    RestoredQuantity = b.RestoredQuantity,
+                    CurrentQuantity = b.CurrentQuantity
+                }));
+
+                return reply;
+            }
+            catch (Exception ex)
+            {
+                throw MapToRpcException(ex);
+            }
+        }
+
+        private static RpcException MapToRpcException(Exception ex) => ex switch
+        {
+            RpcException rpcEx => rpcEx,
+            KeyNotFoundException => new RpcException(new Status(StatusCode.NotFound, ex.Message)),
+            ArgumentException => new RpcException(new Status(StatusCode.InvalidArgument, ex.Message)),
+            InvalidOperationException => new RpcException(new Status(StatusCode.FailedPrecondition, ex.Message)),
+            _ => new RpcException(new Status(StatusCode.Unavailable, "Core Service gặp lỗi hạ tầng tạm thời khi xử lý tồn kho."))
+        };
     }
 }

@@ -16,5 +16,6 @@ namespace Core_Service.Interfaces.Services
             DateTime? fromDate,
             DateTime? toDate);
         Task<DeductStockResponseDto> DeductStockForSaleAsync(DeductStockRequestDto request);
+        Task<RestoreStockResponseDto> RestoreStockForSaleAsync(RestoreStockRequestDto request);
     }
 }

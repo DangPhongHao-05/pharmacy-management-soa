@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     )
     timezone: str = Field(default="Asia/Ho_Chi_Minh", alias="REPORT_TIMEZONE")
     max_sales_pages: int = Field(default=20, alias="REPORT_MAX_SALES_PAGES")
-    max_detail_sales: int = Field(default=200, alias="REPORT_MAX_DETAIL_SALES")
+    max_detail_sales: int = Field(default=500, alias="REPORT_MAX_DETAIL_SALES")
     detail_concurrency: int = Field(default=10, alias="REPORT_DETAIL_CONCURRENCY")
     allow_dev_user_fallback: bool = Field(
         default=True,

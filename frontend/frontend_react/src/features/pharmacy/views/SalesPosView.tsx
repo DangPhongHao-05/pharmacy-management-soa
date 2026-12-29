@@ -100,7 +100,10 @@ export function SalesPosView() {
   const [selBatchId, setSelBatchId] = useState("");
   const [selUnitName, setSelUnitName] = useState("");
   const [selQty, setSelQty] = useState("1");
-  const [selPrice, setSelPrice] = useState("5000");
+  const [selPrice, setSelPrice] = useState("0");
+  const [redeemPointsInput, setRedeemPointsInput] = useState("0");
+  const [refundTarget, setRefundTarget] = useState<SaleOrder | null>(null);
+  const [refundBusy, setRefundBusy] = useState(false);
 
   // History & filters
   const [history, setHistory] = useState<SaleOrder[]>([]);
@@ -157,7 +160,7 @@ export function SalesPosView() {
       setMedicines(
         stocks.map((s) => ({
           ...s,
-          salePrice: pMap.get(s.medicineId) ?? s.salePrice ?? 5000,
+          salePrice: pMap.get(s.medicineId) ?? s.salePrice ?? 0,
         }))
       );
     } catch (err) {
@@ -217,14 +220,26 @@ export function SalesPosView() {
     [cart]
   );
   const discountAmount = Math.max(0, Number(discountInput) || 0);
-  const total = Math.max(0, subtotal - discountAmount);
+  const REDEEM_VND_PER_POINT = 1000;
+  const maxRedeemPoints = matchedCustomer
+    ? Math.min(
+        matchedCustomer.totalPoints,
+        Math.floor(Math.max(0, subtotal - discountAmount) / REDEEM_VND_PER_POINT)
+      )
+    : 0;
+  const redeemPoints = Math.min(
+    maxRedeemPoints,
+    Math.max(0, Math.floor(Number(redeemPointsInput) || 0))
+  );
+  const pointDiscountAmount = redeemPoints * REDEEM_VND_PER_POINT;
+  const total = Math.max(0, subtotal - discountAmount - pointDiscountAmount);
 
   const openPicker = async (med: MedicineStockSummary) => {
     setPickingMed(med);
     setPickerLoading(true);
     setSelQty("1");
-    const basePrice = priceMap.get(med.medicineId) ?? med.salePrice ?? 5000;
-    setSelPrice(String(basePrice > 0 ? basePrice : 5000));
+    const basePrice = priceMap.get(med.medicineId) ?? med.salePrice ?? 0;
+    setSelPrice(String(basePrice > 0 ? basePrice : 0));
     try {
       const [batches, units] = await Promise.all([
         coreApi.getMedicineBatches(med.medicineId, true),
@@ -255,10 +270,12 @@ export function SalesPosView() {
     const unitObj = pickerUnits.find((u) => u.unitName === selUnitName);
     const factor = unitObj?.factor ?? 1;
     const qty = Number(selQty);
-    const basePrice = priceMap.get(pickingMed.medicineId) ?? pickingMed.salePrice ?? 5000;
+    const basePrice = priceMap.get(pickingMed.medicineId) ?? pickingMed.salePrice ?? 0;
     const price = isManager
       ? Number(selPrice)
-      : (basePrice > 0 ? basePrice : 5000) * factor;
+      : basePrice > 0
+      ? basePrice * factor
+      : 0;
     if (!Number.isInteger(qty) || qty <= 0) {
       pushToast({
         title: "Số lượng phải là số nguyên dương",
@@ -267,7 +284,12 @@ export function SalesPosView() {
       return;
     }
     if (!Number.isFinite(price) || price <= 0) {
-      pushToast({ title: "Đơn giá phải lớn hơn 0", tone: "danger" });
+      pushToast({
+        title: isManager
+          ? "Đơn giá phải lớn hơn 0"
+          : "Thuốc chưa có giá bán niêm yết hợp lệ. Vui lòng báo Quản lý.",
+        tone: "danger",
+      });
       return;
     }
     if (qty * factor > batch.quantity) {
@@ -322,6 +344,7 @@ export function SalesPosView() {
     setCustomerName("");
     setMatchedCustomer(null);
     setCustomerLookupStatus("idle");
+    setRedeemPointsInput("0");
   }, []);
 
   const openOtpModal = async (customer: CustomerLoyalty) => {
@@ -420,6 +443,7 @@ export function SalesPosView() {
           unitPrice: c.unitPrice,
         })),
         discountAmount,
+        redeemPoints: redeemPoints > 0 ? redeemPoints : undefined,
         customerPhone: trimmedPhone || undefined,
         customerName:
           trimmedPhone && !matchedCustomer && trimmedName
@@ -596,6 +620,31 @@ export function SalesPosView() {
       });
     } finally {
       setCancelBusy(false);
+    }
+  };
+
+  const handleRefundSale = async () => {
+    if (!refundTarget) return;
+    setRefundBusy(true);
+    try {
+      await salesApi.refundSale(
+        refundTarget.id,
+        "Hoàn tiền / trả hàng từ màn POS"
+      );
+      pushToast({
+        title: `Đã hoàn tiền và hoàn kho đơn #${refundTarget.id}`,
+        tone: "success",
+      });
+      setRefundTarget(null);
+      setDetailOrder(null);
+      loadHistory(page);
+    } catch (err) {
+      pushToast({
+        title: getErrorMessage(err, "Không thể hoàn tiền đơn"),
+        tone: "danger",
+      });
+    } finally {
+      setRefundBusy(false);
     }
   };
 
@@ -913,6 +962,21 @@ export function SalesPosView() {
                 )}
               </div>
 
+              {matchedCustomer && matchedCustomer.totalPoints > 0 && (
+                <TextField
+                  label={`Đổi điểm tích lũy (tối đa ${maxRedeemPoints} điểm)`}
+                  type="number"
+                  min={0}
+                  max={maxRedeemPoints}
+                  value={redeemPointsInput}
+                  onChange={(e) => setRedeemPointsInput(e.target.value)}
+                  supportingText={
+                    redeemPoints > 0
+                      ? `Giảm ${formatVnd(pointDiscountAmount)} từ ${redeemPoints} điểm (1 điểm = 1.000đ).`
+                      : `Hiện có ${matchedCustomer.totalPoints} điểm (1 điểm = 1.000đ).`
+                  }
+                />
+              )}
               <TextField
                 label="Giảm giá (VNĐ)"
                 type="number"
@@ -931,6 +995,14 @@ export function SalesPosView() {
                     -{formatVnd(discountAmount)}
                   </span>
                 </div>
+                {pointDiscountAmount > 0 && (
+                  <div className="flex justify-between text-ink-2">
+                    <span>Đổi điểm ({redeemPoints} điểm)</span>
+                    <span className="tabular-nums text-accent-strong">
+                      -{formatVnd(pointDiscountAmount)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between border-t border-hairline pt-2 text-ui-title-3 text-ink">
                   <span>Tổng thanh toán</span>
                   <span className="tabular-nums">{formatVnd(total)}</span>
@@ -1763,10 +1835,40 @@ export function SalesPosView() {
                   </ul>
                 )}
               </div>
+
+              {isManager &&
+                detailOrder.status === "COMPLETED" &&
+                detailOrder.paymentStatus === "PAID" && (
+                  <div className="border-t border-hairline pt-3">
+                    <Button
+                      variant="outlined"
+                      icon="undo"
+                      onClick={() => setRefundTarget(detailOrder)}
+                      className="w-full justify-center"
+                    >
+                      Hoàn tiền / Trả hàng
+                    </Button>
+                  </div>
+                )}
             </div>
           )
         )}
       </Drawer>
+
+      <ConfirmDialog
+        isOpen={Boolean(refundTarget)}
+        onClose={() => setRefundTarget(null)}
+        onConfirm={handleRefundSale}
+        loading={refundBusy}
+        title={
+          refundTarget
+            ? `Hoàn tiền đơn #${refundTarget.id}?`
+            : "Hoàn tiền đơn?"
+        }
+        description="Hệ thống sẽ hoàn lại số lượng thuốc về đúng lô đã xuất, đánh dấu đơn là REFUNDED và thu hồi điểm thưởng đã cộng (nếu có)."
+        confirmLabel="Xác nhận hoàn tiền"
+        tone="danger"
+      />
 
       {/* Invoice Modal */}
       <Modal

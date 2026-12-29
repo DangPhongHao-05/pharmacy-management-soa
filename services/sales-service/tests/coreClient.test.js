@@ -27,6 +27,8 @@ const inventory = grpc.loadPackageDefinition(packageDefinition).inventory;
  */
 let handler = (_call, callback) =>
   callback(null, { saleId: 0, success: true, deductedBatches: [] });
+let restoreHandler = (_call, callback) =>
+  callback(null, { saleId: 0, success: true, alreadyRestored: false, restoredBatches: [] });
 let callCount = 0;
 let lastRequest = null;
 
@@ -36,6 +38,11 @@ server.addService(inventory.InventoryGrpc.service, {
     callCount += 1;
     lastRequest = call.request;
     handler(call, callback);
+  },
+  RestoreStockForSale(call, callback) {
+    callCount += 1;
+    lastRequest = call.request;
+    restoreHandler(call, callback);
   },
 });
 
@@ -49,7 +56,7 @@ const port = await new Promise((resolve, reject) => {
 // Phải đặt trước khi import client: channel gRPC được tạo ngay lúc import.
 process.env.SOA_PHARMACY_MANAGEMENT_SALES_CORE_GRPC_URL = `127.0.0.1:${port}`;
 
-const { deductStockForSale, getBatchesByMedicine, closeCoreClient } = await import(
+const { deductStockForSale, restoreStockForSale, getBatchesByMedicine, closeCoreClient } = await import(
   '../src/clients/coreService.client.js'
 );
 const { ConflictError, UpstreamError } = await import('../src/errors/AppError.js');
@@ -177,4 +184,23 @@ test('getBatchesByMedicine: Core trả null ⇒ mảng rỗng', async () => {
   } finally {
     restore();
   }
+});
+
+test('restoreStockForSale: gọi gRPC RestoreStockForSale thành công và idempotent', async () => {
+  resetRecorder();
+  restoreHandler = (_call, callback) =>
+    callback(null, {
+      saleId: 101,
+      success: true,
+      alreadyRestored: true,
+      restoredBatches: [],
+    });
+
+  const result = await restoreStockForSale({ saleId: 101, userId: 1, reason: 'Rollback' });
+
+  assert.equal(result.success, true);
+  assert.equal(result.alreadyRestored, true);
+  assert.equal(callCount, 1);
+  assert.equal(lastRequest.saleId, 101);
+  assert.equal(lastRequest.reason, 'Rollback');
 });

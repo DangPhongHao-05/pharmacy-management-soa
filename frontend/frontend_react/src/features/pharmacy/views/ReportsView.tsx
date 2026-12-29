@@ -17,6 +17,7 @@ import {
   Select,
   Spinner,
 } from "@/components/ui";
+import { AuthApi } from "@/features/auth/api/AuthApi";
 import { reportingApi } from "../api/reportingApi";
 import type {
   InventoryAnalytics,
@@ -75,7 +76,7 @@ export function ReportsView() {
     return toDateInputValue(d);
   });
   const [customTo, setCustomTo] = useState(() => toDateInputValue(new Date()));
-  const [completedOnly, setCompletedOnly] = useState(false);
+  const [completedOnly, setCompletedOnly] = useState(true);
 
   // Inventory filter controls
   const [expDays, setExpDays] = useState(90);
@@ -88,8 +89,41 @@ export function ReportsView() {
   const [invData, setInvData] = useState<InventoryAnalytics | null>(null);
   const [procData, setProcData] = useState<ProcurementAnalytics | null>(null);
   const [loyaltyData, setLoyaltyData] = useState<LoyaltyAnalytics | null>(null);
+  const [staffMap, setStaffMap] = useState<Map<number, string>>(new Map());
 
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    AuthApi.getUsers()
+      .then((res) => {
+        if (!active) return;
+        const map = new Map<number, string>();
+        for (const u of res.data ?? []) {
+          if (u.id) {
+            const label = u.display_name?.trim() || u.username?.trim();
+            if (label) map.set(u.id, label);
+          }
+        }
+        setStaffMap(map);
+      })
+      .catch(() => {
+        // Fallback sang username từ báo cáo hoặc NV #id
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const getStaffLabel = useCallback(
+    (userId: number, username?: string | null): string => {
+      const fromMap = staffMap.get(userId);
+      if (fromMap) return fromMap;
+      if (username && username.trim()) return username.trim();
+      return `NV #${userId}`;
+    },
+    [staffMap]
+  );
 
   const resolvedQuery = useMemo(() => {
     const today = new Date();
@@ -121,6 +155,8 @@ export function ReportsView() {
       }),
       reportingApi.getRevenue({
         days: Math.min(Math.max(resolvedQuery.days, 1), 90),
+        fromDate: resolvedQuery.fromDate,
+        toDate: resolvedQuery.toDate,
         completedOnly,
       }),
     ]);
@@ -260,9 +296,9 @@ export function ReportsView() {
     if (tab === "staff" && salesData) {
       downloadCsv(
         `bao-cao-nhan-vien-${stamp}.csv`,
-        ["Mã NV", "Số đơn", "Đơn hủy", "Giảm giá", "Doanh thu thuần", "AOV", "Cảnh báo"],
+        ["Nhân viên", "Số đơn", "Đơn hủy", "Giảm giá", "Doanh thu thuần", "AOV", "Cảnh báo"],
         salesData.staffPerformance.map((s) => [
-          s.userId,
+          getStaffLabel(s.userId, s.username),
           s.orders,
           s.cancelledOrders,
           s.totalDiscount,
@@ -1274,7 +1310,7 @@ export function ReportsView() {
                           {salesData.staffPerformance.map((st) => (
                             <tr key={st.userId}>
                               <td className="font-semibold text-ink">
-                                User #{st.userId}
+                                {getStaffLabel(st.userId, st.username)}
                               </td>
                               <td data-align="end" className="tabular-nums">
                                 {st.orders}

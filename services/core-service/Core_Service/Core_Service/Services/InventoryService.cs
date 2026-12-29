@@ -103,5 +103,13 @@ namespace Core_Service.Services
 
             return await _inventoryRepo.DeductStockForSaleAsync(request);
         }
+
+        public async Task<RestoreStockResponseDto> RestoreStockForSaleAsync(RestoreStockRequestDto request)
+        {
+            if (request == null || request.SaleId <= 0)
+                throw new ArgumentException("SaleId không hợp lệ.");
+
+            return await _inventoryRepo.RestoreStockForSaleAsync(request);
+        }
     }
 }

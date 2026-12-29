@@ -179,7 +179,7 @@ export interface SaleOrder {
   discountAmount: number;
   totalPrice: number;
   status: "PENDING" | "COMPLETED" | "CANCELLED" | string;
-  paymentStatus: "PENDING" | "PARTIAL" | "PAID" | "REFUNDED" | "UNPAID" | string;
+  paymentStatus: "PENDING" | "PARTIAL" | "PAID" | "REFUNDED" | string;
   paidAt?: string | null;
   stockDeductedAt?: string | null;
   createdAt: string;
@@ -353,6 +353,7 @@ export interface CategoryRevenueItem {
 
 export interface StaffPerformanceItem {
   userId: number;
+  username?: string | null;
   orders: number;
   cancelledOrders: number;
   totalDiscount: number;
