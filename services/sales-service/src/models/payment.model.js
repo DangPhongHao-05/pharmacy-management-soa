@@ -162,3 +162,18 @@ export async function markPaid(id, paidAt = new Date(), client = pool) {
   );
   return mapPayment(rows[0]);
 }
+
+/**
+ * Đánh dấu tất cả payment PAID của một phiếu bán sang REFUNDED.
+ * @returns {Promise<object[]>}
+ */
+export async function markRefundedBySaleId(saleId, client = pool) {
+  const { rows } = await client.query(
+    `UPDATE payments
+        SET payment_status = $2
+      WHERE sale_id = $1 AND payment_status = $3
+      RETURNING ${COLUMNS}`,
+    [saleId, PAYMENT_STATUS.REFUNDED, PAYMENT_STATUS.PAID],
+  );
+  return rows.map(mapPayment);
+}

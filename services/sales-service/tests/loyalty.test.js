@@ -8,10 +8,16 @@ const { calculateEarnedPoints, formatVnd } = await import('../src/utils/loyalty.
 const {
   extractIncomingMessage,
   extractUnsupportedMessage,
+  extractEventDedupeKey,
+  isDuplicateWebhookEvent,
+  clearWebhookDedupeCache,
   parseBotCommand,
   verifyZaloWebhookSecret,
 } = await import('../src/services/zaloBot.service.js');
-const { AppError } = await import('../src/errors/AppError.js');
+const { setWebhook } = await import('../src/clients/zaloBot.client.js');
+const { zaloWebhook } = await import('../src/controllers/zaloWebhook.controller.js');
+const { env } = await import('../src/config/env.js');
+const { AppError, ValidationError } = await import('../src/errors/AppError.js');
 
 test('calculateEarnedPoints: làm tròn xuống theo tỷ lệ VND/điểm', () => {
   assert.equal(calculateEarnedPoints(0, 10000), 0);
@@ -210,4 +216,111 @@ test('verifyZaloWebhookSecret: cho qua khi không cấu hình hoặc khớp toke
     () => verifyZaloWebhookSecret(undefined, 'secret-12345'),
     (error) => error instanceof AppError && error.statusCode === 401,
   );
+
+  // Bắt buộc có secret ở production
+  assert.throws(
+    () => verifyZaloWebhookSecret(undefined, null, { requireSecret: true }),
+    (error) =>
+      error instanceof AppError &&
+      error.statusCode === 503 &&
+      error.code === 'ZALO_WEBHOOK_SECRET_REQUIRED',
+  );
+});
+
+test('extractEventDedupeKey & isDuplicateWebhookEvent: chống xử lý trùng sự kiện webhook', () => {
+  clearWebhookDedupeCache();
+
+  assert.equal(
+    extractEventDedupeKey({ message: { message_id: 'msg-001' } }),
+    'msg-001',
+  );
+  assert.equal(
+    extractEventDedupeKey({ result: { message: { msg_id: 'msg-002' } } }),
+    'msg-002',
+  );
+  assert.equal(extractEventDedupeKey({ update_id: 999 }), '999');
+  assert.equal(extractEventDedupeKey({}), null);
+
+  assert.equal(isDuplicateWebhookEvent('msg-001', 1000), false);
+  assert.equal(isDuplicateWebhookEvent('msg-001', 1000), true);
+  assert.equal(isDuplicateWebhookEvent('msg-002', 1000), false);
+  assert.equal(isDuplicateWebhookEvent(null, 1000), false);
+});
+
+test('setWebhook: kiểm tra bắt buộc URL https:// và độ dài secret token 8-256 ký tự', async () => {
+  await assert.rejects(
+    () => setWebhook({ url: 'http://example.com/webhook' }),
+    (error) => error instanceof ValidationError && error.statusCode === 400,
+  );
+  await assert.rejects(
+    () => setWebhook({ url: 'not-a-url' }),
+    (error) => error instanceof ValidationError && error.statusCode === 400,
+  );
+  await assert.rejects(
+    () => setWebhook({ url: 'https://example.com/webhook', secretToken: 'short' }),
+    (error) => error instanceof ValidationError && error.statusCode === 400,
+  );
+});
+
+test('zaloWebhook controller: Fast ACK, dedupe và chặn secret sai', async () => {
+  clearWebhookDedupeCache();
+  const prevSecret = env.zaloWebhookSecret;
+  env.zaloWebhookSecret = 'test-secret-1234';
+
+  const makeMockRes = () => {
+    const out = { statusCode: 200, body: null };
+    return {
+      out,
+      status(code) {
+        out.statusCode = code;
+        return this;
+      },
+      json(data) {
+        out.body = data;
+        return this;
+      },
+    };
+  };
+
+  try {
+    // Sai secret => 401
+    await assert.rejects(
+      () =>
+        zaloWebhook(
+          {
+            get: () => 'wrong-secret',
+            body: { message: { message_id: 'dup-1' } },
+          },
+          makeMockRes(),
+        ),
+      (error) => error instanceof AppError && error.statusCode === 401,
+    );
+
+    // Hợp lệ lần 1 => 200 accepted
+    const res1 = makeMockRes();
+    await zaloWebhook(
+      {
+        get: () => 'test-secret-1234',
+        body: { message: { message_id: 'dup-1' } },
+      },
+      res1,
+    );
+    assert.equal(res1.out.statusCode, 200);
+    assert.deepEqual(res1.out.body, { ok: true, accepted: true });
+
+    // Hợp lệ lần 2 trùng message_id => 200 duplicate
+    const res2 = makeMockRes();
+    await zaloWebhook(
+      {
+        get: () => 'test-secret-1234',
+        body: { message: { message_id: 'dup-1' } },
+      },
+      res2,
+    );
+    assert.equal(res2.out.statusCode, 200);
+    assert.deepEqual(res2.out.body, { ok: true, duplicate: true });
+  } finally {
+    env.zaloWebhookSecret = prevSecret;
+    clearWebhookDedupeCache();
+  }
 });

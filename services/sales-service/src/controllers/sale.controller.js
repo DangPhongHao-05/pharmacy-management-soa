@@ -15,6 +15,7 @@ export async function createSale(req, res) {
   const { sale, details, invoice } = await checkoutService.createSale({
     items: payload.items,
     discountCents: payload.discountCents,
+    redeemPoints: payload.redeemPoints,
     creatorUserId: req.user.id,
     creatorUsername: req.user.username ?? null,
     creatorRole: req.user.role,
@@ -68,6 +69,28 @@ export async function cancelSale(req, res) {
   const sale = await paymentService.cancelSale({ saleId });
 
   res.json(saleToApi(sale));
+}
+
+/**
+ * POST /api/sales/:saleId/refund — hoàn tiền / trả hàng (MANAGER).
+ */
+export async function refundSale(req, res) {
+  const saleId = validateId(req.params.saleId, 'saleId');
+  const reason =
+    typeof req.body?.reason === 'string' && req.body.reason.trim() !== ''
+      ? req.body.reason.trim().slice(0, 500)
+      : null;
+
+  const { sale, payments } = await paymentService.refundSale({
+    saleId,
+    userId: req.user.id,
+    reason,
+  });
+
+  res.json({
+    ...saleToApi(sale),
+    payments: payments.map(paymentToApi),
+  });
 }
 
 /**

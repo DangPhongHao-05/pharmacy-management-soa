@@ -126,7 +126,41 @@ export async function listMedicines() {
   return Array.isArray(payload) ? payload : [];
 }
 
-// 3. Hàm gọi gRPC cho nghiệp vụ trừ tồn kho
+export async function getUnitConversionsByMedicine(medicineId) {
+  const payload = await request(`/api/core/UnitConversion/${medicineId}`);
+  return Array.isArray(payload) ? payload : [];
+}
+
+// 3. Hàm gọi gRPC cho nghiệp vụ trừ / hoàn tồn kho
+function mapGrpcError(error, timeoutMs) {
+  if (
+    error.code === grpc.status.FAILED_PRECONDITION ||
+    error.code === grpc.status.INVALID_ARGUMENT ||
+    error.code === grpc.status.NOT_FOUND
+  ) {
+    return new ConflictError(error.details, {
+      code: "STOCK_REJECTED",
+      details: { grpcCode: error.code },
+    });
+  }
+
+  if (error.code === grpc.status.DEADLINE_EXCEEDED) {
+    return new UpstreamError(
+      `Core Service (gRPC) không phản hồi trong ${timeoutMs}ms.`,
+      {
+        code: "UPSTREAM_UNAVAILABLE",
+      },
+    );
+  }
+
+  return new UpstreamError(
+    `Lỗi gRPC Core Service: ${error.details || error.message}`,
+    {
+      code: "UPSTREAM_UNAVAILABLE",
+    },
+  );
+}
+
 function callDeductStockGrpc(grpcRequest, timeoutMs) {
   return new Promise((resolve, reject) => {
     const deadline = new Date(Date.now() + timeoutMs);
@@ -136,34 +170,25 @@ function callDeductStockGrpc(grpcRequest, timeoutMs) {
       { deadline },
       (error, response) => {
         if (error) {
-          if (error.code === grpc.status.FAILED_PRECONDITION) {
-            return reject(
-              new ConflictError(error.details, {
-                code: "STOCK_REJECTED",
-                details: { grpcCode: error.code },
-              }),
-            );
-          }
+          return reject(mapGrpcError(error, timeoutMs));
+        }
 
-          if (error.code === grpc.status.DEADLINE_EXCEEDED) {
-            return reject(
-              new UpstreamError(
-                `Core Service (gRPC) không phản hồi trong ${timeoutMs}ms.`,
-                {
-                  code: "UPSTREAM_UNAVAILABLE",
-                },
-              ),
-            );
-          }
+        resolve(response);
+      },
+    );
+  });
+}
 
-          return reject(
-            new UpstreamError(
-              `Lỗi gRPC Core Service: ${error.details || error.message}`,
-              {
-                code: "UPSTREAM_UNAVAILABLE",
-              },
-            ),
-          );
+function callRestoreStockGrpc(grpcRequest, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const deadline = new Date(Date.now() + timeoutMs);
+
+    grpcClient.RestoreStockForSale(
+      grpcRequest,
+      { deadline },
+      (error, response) => {
+        if (error) {
+          return reject(mapGrpcError(error, timeoutMs));
         }
 
         resolve(response);
@@ -223,6 +248,38 @@ export async function deductStockForSale({ saleId, userId, items }) {
   }
 
   throw new UpstreamError("Core Service không phản hồi sau nhiều lần thử.", {
+    code: "UPSTREAM_UNAVAILABLE",
+  });
+}
+
+export async function restoreStockForSale({ saleId, userId, reason = "" }) {
+  const grpcRequest = {
+    saleId,
+    userId,
+    reason: String(reason ?? ""),
+  };
+
+  const maxAttempts = Math.max(env.coreServiceRetries, 0) + 1;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const payload = await callRestoreStockGrpc(
+        grpcRequest,
+        env.coreServiceTimeoutMs,
+      );
+      return {
+        saleId,
+        success: payload?.success === true,
+        alreadyRestored: payload?.alreadyRestored === true,
+        restoredBatches: payload?.restoredBatches ?? [],
+      };
+    } catch (error) {
+      const isRetryable = error instanceof UpstreamError;
+      if (!isRetryable || attempt === maxAttempts) throw error;
+    }
+  }
+
+  throw new UpstreamError("Core Service không phản hồi sau nhiều lần thử hoàn kho.", {
     code: "UPSTREAM_UNAVAILABLE",
   });
 }

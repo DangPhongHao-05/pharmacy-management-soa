@@ -29,6 +29,8 @@ export const reportingApi = {
 
   getRevenue(params?: {
     days?: number;
+    fromDate?: string;
+    toDate?: string;
     completedOnly?: boolean;
   }): Promise<RevenuePoint[]> {
     return HttpService.get<RevenuePoint[]>("/api/report/revenue", { params });
@@ -111,7 +113,7 @@ export const reportingApi = {
     isFallback: boolean;
   }> {
     const days = options?.days ?? 7;
-    const completedOnly = options?.completedOnly ?? false;
+    const completedOnly = options?.completedOnly ?? true;
     const expiringDays = options?.expiringDays ?? 90;
     const lowStockThreshold = options?.lowStockThreshold ?? 50;
     const topLimit = options?.topLimit ?? 5;

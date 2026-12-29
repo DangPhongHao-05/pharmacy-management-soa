@@ -1,5 +1,5 @@
 import { env } from '../config/env.js';
-import { AppError, UpstreamError } from '../errors/AppError.js';
+import { AppError, UpstreamError, ValidationError } from '../errors/AppError.js';
 
 /**
  * Kiểm tra Zalo Bot đã được cấu hình token hay chưa.
@@ -113,11 +113,36 @@ export async function getUpdates({ timeout = 25, signal } = {}) {
  * @param {{ url: string, secretToken?: string }} params
  */
 export async function setWebhook({ url, secretToken }) {
-  const payload = { url };
-  if (secretToken) {
-    payload.secret_token = secretToken;
+  let parsed;
+  try {
+    parsed = new URL(String(url ?? '').trim());
+  } catch {
+    throw new ValidationError('URL webhook Zalo không hợp lệ.', { field: 'url' });
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new ValidationError('URL webhook Zalo bắt buộc dùng giao thức https://.', {
+      field: 'url',
+    });
+  }
+
+  const payload = { url: parsed.toString() };
+  if (secretToken !== undefined && secretToken !== null && String(secretToken) !== '') {
+    const token = String(secretToken);
+    if (token.length < 8 || token.length > 256) {
+      throw new ValidationError('ZALO_WEBHOOK_SECRET phải dài từ 8 đến 256 ký tự.', {
+        field: 'secretToken',
+      });
+    }
+    payload.secret_token = token;
   }
   return callZaloApi('setWebhook', payload);
+}
+
+/**
+ * Lấy thông tin cấu hình webhook hiện tại trên Zalo Bot Platform.
+ */
+export async function getWebhookInfo() {
+  return callZaloApi('getWebhookInfo', {});
 }
 
 /**

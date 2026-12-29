@@ -115,4 +115,28 @@ namespace Core_Service.DTOs
         public bool Success { get; set; }
         public List<DeductedBatchDetailDto> DeductedBatches { get; set; } = new();
     }
+
+    public class RestoreStockRequestDto
+    {
+        public long SaleId { get; set; }
+        public long UserId { get; set; }
+        public string? Reason { get; set; }
+    }
+
+    public class RestoredBatchDetailDto
+    {
+        public long MedicineId { get; set; }
+        public long BatchId { get; set; }
+        public string BatchNumber { get; set; } = string.Empty;
+        public int RestoredQuantity { get; set; }
+        public int CurrentQuantity { get; set; }
+    }
+
+    public class RestoreStockResponseDto
+    {
+        public long SaleId { get; set; }
+        public bool Success { get; set; }
+        public bool AlreadyRestored { get; set; }
+        public List<RestoredBatchDetailDto> RestoredBatches { get; set; } = new();
+    }
 }

@@ -178,7 +178,26 @@ export function validateCreateSalePayload(body) {
     : null;
   const customerName = optionalText(body.customerName, 'customerName', 150);
 
-  return { items, discountCents, customerPhone, customerName };
+  let redeemPoints = 0;
+  if (body.redeemPoints !== undefined && body.redeemPoints !== null && body.redeemPoints !== '') {
+    const rawRedeem = String(body.redeemPoints).trim();
+    if (!INTEGER_PATTERN.test(rawRedeem)) {
+      throw new ValidationError('"redeemPoints" phải là số nguyên không âm.', { field: 'redeemPoints' });
+    }
+    const parsedRedeem = Number(rawRedeem);
+    if (!Number.isSafeInteger(parsedRedeem) || parsedRedeem < 0) {
+      throw new ValidationError('"redeemPoints" phải là số nguyên không âm.', { field: 'redeemPoints' });
+    }
+    redeemPoints = parsedRedeem;
+  }
+
+  if (redeemPoints > 0 && !customerPhone) {
+    throw new ValidationError('Cần cung cấp "customerPhone" để đổi điểm tích lũy.', {
+      field: 'customerPhone',
+    });
+  }
+
+  return { items, discountCents, customerPhone, customerName, redeemPoints };
 }
 
 /**

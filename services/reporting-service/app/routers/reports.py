@@ -64,7 +64,7 @@ async def get_summary(
     request: Request,
     expiringDays: int = Query(default=90, ge=0, le=3650),
     lowStockThreshold: int = Query(default=50, ge=0),
-    completedOnly: bool = Query(default=False),
+    completedOnly: bool = Query(default=True),
     service: ReportService = Depends(get_report_service),
 ) -> ReportSummaryResponse:
     headers = _forward_headers(request)
@@ -80,13 +80,17 @@ async def get_summary(
 async def get_revenue_series(
     request: Request,
     days: int = Query(default=7, ge=1, le=90),
-    completedOnly: bool = Query(default=False),
+    fromDate: str | None = Query(default=None),
+    toDate: str | None = Query(default=None),
+    completedOnly: bool = Query(default=True),
     service: ReportService = Depends(get_report_service),
 ) -> list[RevenuePointResponse]:
     headers = _forward_headers(request)
     return await service.get_revenue_series(
         headers,
         days=days,
+        from_date=fromDate,
+        to_date=toDate,
         completed_only=completedOnly,
     )
 
@@ -96,7 +100,7 @@ async def get_top_medicines(
     request: Request,
     limit: int = Query(default=5, ge=1, le=50),
     days: int = Query(default=30, ge=1, le=365),
-    completedOnly: bool = Query(default=False),
+    completedOnly: bool = Query(default=True),
     service: ReportService = Depends(get_report_service),
 ) -> list[TopMedicineResponse]:
     headers = _forward_headers(request)
@@ -129,7 +133,7 @@ async def get_sales_analytics(
     days: int = Query(default=30, ge=1, le=365),
     fromDate: str | None = Query(default=None),
     toDate: str | None = Query(default=None),
-    completedOnly: bool = Query(default=False),
+    completedOnly: bool = Query(default=True),
     service: ReportService = Depends(get_report_service),
 ) -> SalesAnalyticsResponse:
     headers = _forward_headers(request)
@@ -191,7 +195,7 @@ async def get_profit_analytics(
     days: int = Query(default=30, ge=1, le=365),
     fromDate: str | None = Query(default=None),
     toDate: str | None = Query(default=None),
-    completedOnly: bool = Query(default=False),
+    completedOnly: bool = Query(default=True),
     expiringDays: int = Query(default=90, ge=0, le=3650),
     service: ReportService = Depends(get_report_service),
 ) -> ProfitAnalyticsResponse:

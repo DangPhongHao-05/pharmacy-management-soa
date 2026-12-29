@@ -1,8 +1,9 @@
-﻿// Services/ImportService.cs
+// Services/ImportService.cs
 using Core_Service.DTOs.Imports;
 using Core_Service.Interfaces.Repositories;
 using Core_Service.Interfaces.Services;
 using Core_Service.Models;
+using Core_Service.Utils;
 
 namespace Core_Service.Services
 {
@@ -28,8 +29,41 @@ namespace Core_Service.Services
             return MapToDto(receipt);
         }
 
+        private async Task ValidateDraftAsync(CreateImportRequestDto dto)
+        {
+            if (dto.Details == null || dto.Details.Count == 0)
+                throw new InvalidOperationException("Phiếu nhập phải có ít nhất một chi tiết thuốc.");
+
+            var supplierExists = await _importRepo.SupplierExistsAsync(dto.SupplierId);
+            if (!supplierExists)
+                throw new KeyNotFoundException($"Không tìm thấy nhà cung cấp ID = {dto.SupplierId}.");
+
+            var today = VietnamTime.Today();
+            foreach (var d in dto.Details)
+            {
+                if (d.ExpiryDate <= today)
+                    throw new InvalidOperationException(
+                        $"Lô '{d.BatchNumber.Trim()}' có hạn sử dụng ({d.ExpiryDate:yyyy-MM-dd}) đã hết hạn hoặc không hợp lệ (phải lớn hơn ngày hiện tại).");
+            }
+
+            var medicineIds = dto.Details.Select(d => d.MedicineId).Distinct().ToList();
+            var medicines = await _importRepo.GetMedicinesByIdsAsync(medicineIds);
+            var medById = medicines.ToDictionary(m => m.Id);
+
+            foreach (var medId in medicineIds)
+            {
+                if (!medById.TryGetValue(medId, out var med))
+                    throw new KeyNotFoundException($"Không tìm thấy thuốc ID = {medId}.");
+
+                if (!string.Equals(med.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"Thuốc '{med.Name}' đang ngừng kinh doanh (INACTIVE), không thể nhập kho.");
+            }
+        }
+
         public async Task<ImportReceiptResponseDto> CreateDraftAsync(CreateImportRequestDto dto, long userId)
         {
+            await ValidateDraftAsync(dto);
+
             var receipt = new ImportReceipt
             {
                 SupplierId = dto.SupplierId,
@@ -52,6 +86,8 @@ namespace Core_Service.Services
 
         public async Task<ImportReceiptResponseDto> UpdateDraftAsync(long id, CreateImportRequestDto dto)
         {
+            await ValidateDraftAsync(dto);
+
             var receipt = await _importRepo.GetByIdWithDetailsAsync(id)
                 ?? throw new KeyNotFoundException($"Không tìm thấy phiếu nhập ID = {id}");
 
@@ -91,16 +127,7 @@ namespace Core_Service.Services
 
         public async Task ConfirmImportAsync(long id, long userId)
         {
-            var receipt = await _importRepo.GetByIdWithDetailsAsync(id)
-                ?? throw new KeyNotFoundException($"Không tìm thấy phiếu nhập ID = {id}");
-
-            if (receipt.Status == "CONFIRMED")
-                throw new InvalidOperationException("Phiếu nhập này đã được xác nhận trước đó.");
-
-            if (!receipt.ImportDetails.Any())
-                throw new InvalidOperationException("Phiếu nhập rỗng, không thể xác nhận.");
-
-            await _importRepo.ConfirmImportTransactionAsync(receipt, userId);
+            await _importRepo.ConfirmImportTransactionAsync(id, userId);
         }
 
         private static ImportReceiptResponseDto MapToDto(ImportReceipt r) => new()

@@ -225,7 +225,7 @@ async def test_summary_excludes_cancelled_supports_completed_only_and_timezone()
     )
     service = ReportService(core, sales, settings)
 
-    summary_all = await service.get_summary(now=FIXED_NOW)
+    summary_all = await service.get_summary(completed_only=False, now=FIXED_NOW)
     assert summary_all.todayRevenue == 170000.0
     assert summary_all.monthRevenue == 370000.0
     assert summary_all.todayOrders == 2
@@ -233,7 +233,8 @@ async def test_summary_excludes_cancelled_supports_completed_only_and_timezone()
     assert summary_all.expiringSoonCount == 1
     assert summary_all.lowStockCount == 2
 
-    summary_completed = await service.get_summary(completed_only=True, now=FIXED_NOW)
+    # Mặc định completed_only=True
+    summary_completed = await service.get_summary(now=FIXED_NOW)
     assert summary_completed.todayRevenue == 120000.0
     assert summary_completed.monthRevenue == 320000.0
     assert summary_completed.todayOrders == 1
@@ -408,6 +409,7 @@ def test_extract_forward_headers_and_dev_fallback() -> None:
             "x-user-id": "7",
             "x-username": "admin",
             "x-role": "ADMIN",
+            "x-user-role": "MANAGER",
             "x-ignored": "nope",
         },
         settings_with_fallback,
@@ -417,6 +419,7 @@ def test_extract_forward_headers_and_dev_fallback() -> None:
         "X-User-Id": "7",
         "X-Username": "admin",
         "X-Role": "ADMIN",
+        "X-User-Role": "MANAGER",
     }
 
     fallback_only = extract_forward_headers({}, settings_with_fallback)
@@ -541,6 +544,7 @@ async def test_sales_analytics_breakdowns_and_staff_anomalies() -> None:
                 "discountAmount": 20000,
                 "totalPrice": 180000,
                 "creatorUserId": 7,
+                "creatorUsername": "duocsi_a",
                 "customerPhone": "0901234567",
                 "createdAt": "2026-12-19T08:15:00+07:00",
                 "details": [
@@ -598,6 +602,7 @@ async def test_sales_analytics_breakdowns_and_staff_anomalies() -> None:
     assert res.hourlyDistribution[8].orders == 1
     assert res.paymentBreakdown[0].method == "PAYOS"
     assert res.categoryBreakdown[0].categoryName == "Giảm đau"
+    assert res.staffPerformance[0].username == "duocsi_a"
     assert res.staffPerformance[0].isAnomaly is True
     assert "Hủy 3 đơn" in res.staffPerformance[0].anomalyReasons
 
@@ -886,3 +891,40 @@ async def test_profit_analytics_endpoint_and_inventory_values() -> None:
     assert res_inv.status_code == 200
     assert res_inv.json()["totalInventoryValue"] == 3_200_000.0
     assert res_inv.json()["movementSummary"]["recallLossValue"] == 400_000.0
+
+
+@pytest.mark.asyncio
+async def test_revenue_custom_date_range_and_refunded_excluded() -> None:
+    settings = _make_settings()
+    core = FakeCoreClient()
+    sales = FakeSalesClient(
+        sales=[
+            {
+                "id": 1,
+                "status": "COMPLETED",
+                "paymentStatus": "PAID",
+                "totalPrice": 100000,
+                "createdAt": "2026-12-02T10:00:00+07:00",
+            },
+            {
+                "id": 2,
+                "status": "COMPLETED",
+                "paymentStatus": "REFUNDED",
+                "totalPrice": 999999,
+                "createdAt": "2026-12-02T11:00:00+07:00",
+            },
+            {
+                "id": 3,
+                "status": "PENDING",
+                "paymentStatus": "PENDING",
+                "totalPrice": 50000,
+                "createdAt": "2026-12-02T12:00:00+07:00",
+            },
+        ]
+    )
+    service = ReportService(core, sales, settings)
+    points = await service.get_revenue_series(
+        from_date="2026-12-01", to_date="2026-12-03", now=FIXED_NOW
+    )
+    assert [p.label for p in points] == ["1/12", "2/12", "3/12"]
+    assert points[1].revenue == 100000.0

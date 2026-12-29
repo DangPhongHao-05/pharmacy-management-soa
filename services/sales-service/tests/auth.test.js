@@ -7,7 +7,7 @@ process.env.SOA_PHARMACY_MANAGEMENT_SALES_SUPABASE_URL ??=
 const { normalizeRole, requireRole } = await import('../src/middlewares/auth.js');
 const { assertStaffUnitPrices } = await import('../src/services/checkout.service.js');
 const { closeCoreClient } = await import('../src/clients/coreService.client.js');
-const { ForbiddenError } = await import('../src/errors/AppError.js');
+const { ForbiddenError, ConflictError, ValidationError } = await import('../src/errors/AppError.js');
 
 after(() => {
   closeCoreClient();
@@ -43,22 +43,47 @@ test('requireRole: cho phép MANAGER và ROLE_MANAGER, chặn STAFF hoặc thi�
   assert.equal(emptyErr.statusCode, 403);
 });
 
-test('assertStaffUnitPrices: STAFF chỉ được bán đúng giá niêm yết nhân hệ số quy đổi', () => {
-  const medicines = [{ id: 12, salePrice: 5000 }];
+test('assertStaffUnitPrices: STAFF chỉ được bán đúng giá niêm yết nhân hệ số quy đổi hợp lệ', () => {
+  const medicines = [{ id: 12, name: 'Paracetamol', status: 'ACTIVE', salePrice: 5000 }];
+  const conversions = new Map([[12, [{ factor: 10, unitName: 'Vỉ' }]]]);
 
   assert.doesNotThrow(() =>
     assertStaffUnitPrices(
       [{ medicineId: 12, conversionFactor: 10, unitPriceCents: 5000000 }],
       medicines,
+      conversions,
     ),
   );
 
+  // Sai đơn giá => 403
   assert.throws(
     () =>
       assertStaffUnitPrices(
         [{ medicineId: 12, conversionFactor: 10, unitPriceCents: 4000000 }],
         medicines,
+        conversions,
       ),
     (error) => error instanceof ForbiddenError && error.statusCode === 403,
+  );
+
+  // Hệ số quy đổi không tồn tại trong danh mục => 400 ValidationError
+  assert.throws(
+    () =>
+      assertStaffUnitPrices(
+        [{ medicineId: 12, conversionFactor: 20, unitPriceCents: 10000000 }],
+        medicines,
+        conversions,
+      ),
+    (error) => error instanceof ValidationError && error.statusCode === 400,
+  );
+
+  // Thuốc INACTIVE => 409 ConflictError
+  assert.throws(
+    () =>
+      assertStaffUnitPrices(
+        [{ medicineId: 12, conversionFactor: 1, unitPriceCents: 500000 }],
+        [{ id: 12, name: 'Paracetamol', status: 'INACTIVE', salePrice: 5000 }],
+      ),
+    (error) => error instanceof ConflictError && error.code === 'MEDICINE_UNAVAILABLE',
   );
 });

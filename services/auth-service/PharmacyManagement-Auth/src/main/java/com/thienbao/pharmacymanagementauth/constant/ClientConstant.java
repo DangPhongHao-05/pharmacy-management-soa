@@ -9,9 +9,7 @@ public final class ClientConstant {
 			List.of(
 					"http://localhost:5173",
 					"http://localhost:8000",
-					"http://localhost:3200",
-					"https://iclass.website",
-					"https://class-management-system-frontend.fly.dev"
+					"http://localhost:3200"
 			)
 	);
 
@@ -28,9 +26,7 @@ public final class ClientConstant {
 					"http://172.*:*",
 					"https://172.*:*",
 					"https://*.trycloudflare.com",
-					"https://*.ngrok-free.app",
-					"https://iclass.website",
-					"https://class-management-system-frontend.fly.dev"
+					"https://*.ngrok-free.app"
 			)
 	);
 

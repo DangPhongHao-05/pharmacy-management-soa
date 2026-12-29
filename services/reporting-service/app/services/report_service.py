@@ -65,10 +65,15 @@ def _parse_datetime(value: Any, tz: ZoneInfo) -> datetime | None:
 
 def _is_counted_sale(sale: dict[str, Any], completed_only: bool) -> bool:
     status = str(sale.get("status") or "").upper()
-    if status == "CANCELLED":
+    raw_pay_status = sale.get("paymentStatus")
+    pay_status = str(raw_pay_status or "").upper()
+    if status == "CANCELLED" or pay_status == "REFUNDED":
         return False
-    if completed_only and status != "COMPLETED":
-        return False
+    if completed_only:
+        if status != "COMPLETED":
+            return False
+        if raw_pay_status is not None and pay_status != "" and pay_status != "PAID":
+            return False
     return True
 
 
@@ -111,7 +116,7 @@ class ReportService:
         *,
         expiring_days: int = 90,
         low_stock_threshold: int = 50,
-        completed_only: bool = False,
+        completed_only: bool = True,
         now: datetime | None = None,
     ) -> ReportSummaryResponse:
         tz = self._settings.tzinfo
@@ -163,22 +168,24 @@ class ReportService:
         headers: dict[str, str] | None = None,
         *,
         days: int = 7,
-        completed_only: bool = False,
+        from_date: str | None = None,
+        to_date: str | None = None,
+        completed_only: bool = True,
         now: datetime | None = None,
     ) -> list[RevenuePointResponse]:
         tz = self._settings.tzinfo
-        current = self._current_time(now)
-        today = current.date()
-        start_date = today - timedelta(days=days - 1)
+        start_date, end_date, period_days = self._resolve_date_range(
+            days=days, from_date=from_date, to_date=to_date, now=now
+        )
         window_dates: list[date] = [
-            start_date + timedelta(days=offset) for offset in range(days)
+            start_date + timedelta(days=offset) for offset in range(period_days)
         ]
 
         sales, imports = await asyncio.gather(
             self._sales.list_sales_all(
                 headers,
                 from_date=start_date.isoformat(),
-                to_date=today.isoformat(),
+                to_date=end_date.isoformat(),
                 max_pages=self._settings.max_sales_pages,
             ),
             self._core.get_import_receipts(headers, status="CONFIRMED"),
@@ -223,7 +230,7 @@ class ReportService:
         *,
         limit: int = 5,
         days: int = 30,
-        completed_only: bool = False,
+        completed_only: bool = True,
         now: datetime | None = None,
     ) -> list[TopMedicineResponse]:
         tz = self._settings.tzinfo
@@ -404,7 +411,7 @@ class ReportService:
         days: int = 30,
         from_date: str | None = None,
         to_date: str | None = None,
-        completed_only: bool = False,
+        completed_only: bool = True,
         now: datetime | None = None,
     ) -> SalesAnalyticsResponse:
         tz = self._settings.tzinfo
@@ -465,12 +472,17 @@ class ReportService:
 
             if creator_id > 0 and creator_id not in staff_agg:
                 staff_agg[creator_id] = {
+                    "username": None,
                     "orders": 0,
                     "cancelledOrders": 0,
                     "totalDiscount": 0.0,
                     "grossRevenue": 0.0,
                     "netRevenue": 0.0,
                 }
+            if creator_id > 0 and not staff_agg[creator_id]["username"]:
+                raw_username = sale.get("creatorUsername")
+                if isinstance(raw_username, str) and raw_username.strip():
+                    staff_agg[creator_id]["username"] = raw_username.strip()
 
             if status == "CANCELLED":
                 cancelled_orders += 1
@@ -635,6 +647,7 @@ class ReportService:
             staff_performance.append(
                 StaffPerformanceItem(
                     userId=uid,
+                    username=s["username"],
                     orders=orders,
                     cancelledOrders=cancelled,
                     totalDiscount=round(disc, 2),
@@ -1021,7 +1034,7 @@ class ReportService:
         days: int = 30,
         from_date: str | None = None,
         to_date: str | None = None,
-        completed_only: bool = False,
+        completed_only: bool = True,
         expiring_days: int = 90,
         now: datetime | None = None,
     ) -> ProfitAnalyticsResponse:
@@ -1188,18 +1201,24 @@ class ReportService:
         cat_agg: dict[str, dict[str, Any]] = {}
         below_cost_items: list[BelowCostSaleItem] = []
 
-        # Track paid revenue across all current_counted sales (even if beyond detail hydration cap)
+        # Track paid revenue and ensure net_revenue covers all current_counted sales
+        # (even if older sales exceed detail hydration cap, avoiding paidRevenue > netRevenue).
+        hydrated_ids = {_to_int(s.get("id")) for s in hydrated_current}
         for sale in current_counted:
+            tp = _to_float(sale.get("totalPrice"))
+            created = _parse_datetime(sale.get("createdAt"), tz)
             raw_pay_status = sale.get("paymentStatus")
             pay_status = str(raw_pay_status or "").upper()
             sale_status = str(sale.get("status") or "").upper()
             is_paid = (pay_status == "PAID") if raw_pay_status else (sale_status == "COMPLETED")
             if is_paid:
-                tp = _to_float(sale.get("totalPrice"))
                 paid_revenue += tp
-                created = _parse_datetime(sale.get("createdAt"), tz)
                 if created is not None and created.date() in paid_by_day:
                     paid_by_day[created.date()] += tp
+            if _to_int(sale.get("id")) not in hydrated_ids:
+                net_revenue += tp
+                if created is not None and created.date() in rev_by_day:
+                    rev_by_day[created.date()] += tp
 
         for sale in hydrated_current:
             sale_net_rev, sale_cogs, est_lines, line_rows = _compute_sale_line_metrics(sale)
@@ -1393,6 +1412,7 @@ class ReportService:
             totalImportSpend=round(total_import_spend, 2),
             netCashFlow=round(net_cash_flow, 2),
             estimatedCostLinesCount=estimated_cost_lines_count,
+            isTruncated=len(current_counted) > len(hydrated_current),
             dailySeries=daily_series,
             topProfitMedicines=top_profit_medicines,
             topMarginMedicines=top_margin_medicines,

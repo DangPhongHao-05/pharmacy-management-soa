@@ -6,6 +6,7 @@ package inventory;
 
 service InventoryGrpc {
   rpc DeductStockForSale (DeductStockRequest) returns (DeductStockReply);
+  rpc RestoreStockForSale (RestoreStockRequest) returns (RestoreStockReply);
 }
 
 message DeductStockItem {
@@ -32,4 +33,25 @@ message DeductStockReply {
   int64 sale_id = 1;
   bool success = 2;
   repeated DeductedBatchInfo deducted_batches = 3;
+}
+
+message RestoreStockRequest {
+  int64 sale_id = 1;
+  int64 user_id = 2;
+  string reason = 3;
+}
+
+message RestoredBatchInfo {
+  int64 medicine_id = 1;
+  int64 batch_id = 2;
+  string batch_number = 3;
+  int32 restored_quantity = 4;
+  int32 current_quantity = 5;
+}
+
+message RestoreStockReply {
+  int64 sale_id = 1;
+  bool success = 2;
+  bool already_restored = 3;
+  repeated RestoredBatchInfo restored_batches = 4;
 }

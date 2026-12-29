@@ -44,6 +44,7 @@ export const salesApi = {
       unitPrice: number;
     }>;
     discountAmount?: number;
+    redeemPoints?: number;
     customerPhone?: string;
     customerName?: string;
   }): Promise<SaleOrder> {
@@ -52,6 +53,13 @@ export const salesApi = {
 
   cancelSale(saleId: number): Promise<SaleOrder> {
     return HttpService.post<SaleOrder>(`/api/sale/sales/${saleId}/cancel`);
+  },
+
+  refundSale(saleId: number, reason?: string): Promise<SaleOrder> {
+    return HttpService.post<SaleOrder>(
+      `/api/sale/sales/${saleId}/refund`,
+      reason ? { reason } : undefined
+    );
   },
 
   getInvoice(saleId: number): Promise<InvoicePayload> {

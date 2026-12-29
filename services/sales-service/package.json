@@ -11,7 +11,10 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "zalo:webhook": "node scripts/zalo-webhook.mjs set",
+    "zalo:webhook:info": "node scripts/zalo-webhook.mjs info",
+    "zalo:webhook:delete": "node scripts/zalo-webhook.mjs delete"
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.14.7",
