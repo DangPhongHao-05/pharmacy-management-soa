@@ -12,6 +12,7 @@ class CustomTextField extends StatelessWidget {
   final String? Function(String?)? validator;
   final int maxLines;
   final bool readOnly;
+  final bool enabled;
   final VoidCallback? onTap;
   final ValueChanged<String>? onChanged;
 
@@ -27,6 +28,7 @@ class CustomTextField extends StatelessWidget {
     this.validator,
     this.maxLines = 1,
     this.readOnly = false,
+    this.enabled = true,
     this.onTap,
     this.onChanged,
   });
@@ -41,6 +43,7 @@ class CustomTextField extends StatelessWidget {
       validator: validator,
       maxLines: maxLines,
       readOnly: readOnly,
+      enabled: enabled,
       onTap: onTap,
       onChanged: onChanged,
       style: LgText.body(lg),

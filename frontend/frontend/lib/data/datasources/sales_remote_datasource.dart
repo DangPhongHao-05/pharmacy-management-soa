@@ -99,4 +99,86 @@ class SalesRemoteDatasource {
     );
     return res.data as Map<String, dynamic>;
   }
+
+  // Customers & Loyalty
+  Future<Map<String, dynamic>> listCustomers({
+    int limit = 20,
+    int offset = 0,
+    String? phone,
+    String? search,
+  }) async {
+    final res = await _client.salesDio.get(
+      ApiConstants.customers,
+      queryParameters: {
+        'limit': limit,
+        'offset': offset,
+        if (phone != null && phone.isNotEmpty) 'phone': phone,
+        if (search != null && search.isNotEmpty) 'search': search,
+      },
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> createCustomer(Map<String, dynamic> body) async {
+    final res = await _client.salesDio.post(ApiConstants.customers, data: body);
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getCustomer(
+    String customerId, {
+    int limit = 10,
+    int offset = 0,
+  }) async {
+    final res = await _client.salesDio.get(
+      ApiConstants.customerById(customerId),
+      queryParameters: {'limit': limit, 'offset': offset},
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> listCustomerPoints(
+    String customerId, {
+    int limit = 10,
+    int offset = 0,
+  }) async {
+    final res = await _client.salesDio.get(
+      ApiConstants.customerPoints(customerId),
+      queryParameters: {'limit': limit, 'offset': offset},
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> redeemCustomerPoints(
+    String customerId,
+    Map<String, dynamic> body,
+  ) async {
+    final res = await _client.salesDio.post(
+      ApiConstants.customerRedeemPoints(customerId),
+      data: body,
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> adjustCustomerPoints(
+    String customerId,
+    Map<String, dynamic> body,
+  ) async {
+    final res = await _client.salesDio.post(
+      ApiConstants.customerAdjustPoints(customerId),
+      data: body,
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getCustomerZaloOtp(String customerId) async {
+    final res =
+        await _client.salesDio.get(ApiConstants.customerZaloOtp(customerId));
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> issueCustomerZaloOtp(String customerId) async {
+    final res =
+        await _client.salesDio.post(ApiConstants.customerZaloOtp(customerId));
+    return res.data as Map<String, dynamic>;
+  }
 }

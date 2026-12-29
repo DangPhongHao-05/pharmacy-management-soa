@@ -12,19 +12,19 @@ import '../viewmodels/auth_viewmodel.dart';
 
 const _capabilities = [
   (
-    Icons.inventory_2_outlined,
-    'Kho thuốc & Lô hạn dùng tập trung',
-    'Quản lý danh mục thuốc, quy đổi đơn vị, lô hàng FEFO và cảnh báo tồn kho tự động.',
+    Icons.domain_outlined,
+    'Quản lý nhà thuốc tập trung',
+    'Đồng bộ kho thuốc, đơn hàng, khách hàng và báo cáo doanh thu trên một nền tảng SOA.',
   ),
   (
-    Icons.point_of_sale_outlined,
-    'Bán hàng POS & Thanh toán đa kênh',
-    'Tạo đơn theo lô, hỗ trợ tiền mặt, chuyển khoản, thẻ, ví điện tử và QR VietQR payOS.',
+    Icons.shield_outlined,
+    'Phân quyền theo vai trò minh bạch',
+    'Kiểm soát chặt chẽ quyền hạn Quản lý (MANAGER) và Nhân viên (STAFF) qua JWT & Gateway.',
   ),
   (
-    Icons.analytics_outlined,
-    'Báo cáo & Phân quyền minh bạch',
-    'Theo dõi doanh thu, chi phí nhập kho và kiểm soát tài khoản Quản lý / Nhân viên.',
+    Icons.how_to_reg_outlined,
+    'Xác thực đa phương thức an toàn',
+    'Hỗ trợ đăng nhập nội bộ, Google/Mezon OAuth2, xác thực email OTP và làm mới phiên tự động.',
   ),
 ];
 
@@ -69,10 +69,11 @@ class _LoginViewState extends State<LoginView> {
     final lg = LgColors.of(context);
     final authVm = context.watch<AuthViewModel>();
     final themeCtrl = context.watch<ThemeController>();
-    final isDesktop = MediaQuery.sizeOf(context).width >= LgSpacing.desktopBreakpoint;
+    final isDesktop =
+        MediaQuery.sizeOf(context).width >= LgSpacing.desktopBreakpoint;
 
     final formCard = ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 420),
+      constraints: const BoxConstraints(maxWidth: 400),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -81,9 +82,9 @@ class _LoginViewState extends State<LoginView> {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.local_pharmacy_outlined, size: 22, color: lg.accentStrong),
+                Icon(Icons.science_outlined, size: 22, color: lg.accentStrong),
                 const SizedBox(width: 8),
-                Text('PharmaSOA', style: LgText.title2(lg)),
+                Text('PharmacySOA', style: LgText.title2(lg)),
               ],
             ),
             const SizedBox(height: 20),
@@ -96,17 +97,17 @@ class _LoginViewState extends State<LoginView> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('Đăng nhập', style: LgText.title1(lg)),
+                  Text('Đăng nhập hệ thống', style: LgText.title1(lg)),
                   const SizedBox(height: 4),
                   Text(
-                    'Truy cập không gian quản lý & bán thuốc.',
+                    'Truy cập không gian quản lý nhà thuốc PharmacySOA',
                     style: LgText.callout(lg),
                   ),
                   const SizedBox(height: 24),
                   CustomTextField(
                     controller: _usernameCtrl,
                     label: 'Tên đăng nhập',
-                    hint: 'Nhập username',
+                    hint: 'Nhập tên đăng nhập…',
                     prefixIcon: Icons.person_outline_rounded,
                     validator: Validators.username,
                   ),
@@ -114,7 +115,7 @@ class _LoginViewState extends State<LoginView> {
                   CustomTextField(
                     controller: _passwordCtrl,
                     label: 'Mật khẩu',
-                    hint: 'Nhập mật khẩu',
+                    hint: 'Nhập mật khẩu…',
                     prefixIcon: Icons.lock_outline_rounded,
                     obscureText: _obscurePassword,
                     validator: Validators.password,
@@ -138,28 +139,26 @@ class _LoginViewState extends State<LoginView> {
                     icon: Icons.login_rounded,
                     onPressed: _submit,
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 18),
                   Divider(color: lg.hairline),
                   const SizedBox(height: 12),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 4,
-                    children: [
-                      Text('Chưa có tài khoản?', style: LgText.callout(lg)),
-                      LgButton(
-                        label: 'Đăng ký tài khoản',
-                        variant: LgButtonVariant.ghost,
-                        size: LgButtonSize.xs,
-                        onPressed: () =>
-                            Navigator.pushNamed(context, AppRouter.register),
-                      ),
-                    ],
+                  Text(
+                    'Tài khoản mới do Quản lý (MANAGER) cấp phát trong mục Nhân viên.',
+                    textAlign: TextAlign.center,
+                    style: LgText.callout(lg),
                   ),
                 ],
               ),
             ),
           ),
+          if (!isDesktop) ...[
+            const SizedBox(height: 18),
+            Text(
+              'Hệ thống Quản lý Nhà thuốc PharmacySOA',
+              textAlign: TextAlign.center,
+              style: LgText.subhead(lg, color: lg.ink3),
+            ),
+          ],
         ],
       ),
     );
@@ -174,21 +173,23 @@ class _LoginViewState extends State<LoginView> {
               child: Container(
                 decoration: BoxDecoration(
                   color: lg.canvas,
-                  border: Border(right: BorderSide(color: lg.hairline, width: 1)),
+                  border:
+                      Border(right: BorderSide(color: lg.hairline, width: 1)),
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
                         Icon(
-                          Icons.local_pharmacy_outlined,
+                          Icons.science_outlined,
                           size: 22,
                           color: lg.accentStrong,
                         ),
                         const SizedBox(width: 8),
-                        Text('PharmaSOA', style: LgText.title2(lg)),
+                        Text('PharmacySOA', style: LgText.title2(lg)),
                       ],
                     ),
                     const Spacer(),
@@ -201,9 +202,12 @@ class _LoginViewState extends State<LoginView> {
                             TextSpan(
                               style: LgText.largeTitle(lg),
                               children: [
-                                const TextSpan(text: 'Chuẩn hóa vận hành nhà thuốc. '),
+                                const TextSpan(
+                                  text: 'Chuẩn hóa vận hành nhà thuốc. ',
+                                ),
                                 TextSpan(
-                                  text: 'Quản lý kho, bán hàng và báo cáo tập trung.',
+                                  text:
+                                      'Quản lý tồn kho, bán hàng và nhân sự tập trung.',
                                   style: TextStyle(color: lg.ink2),
                                 ),
                               ],
@@ -211,7 +215,7 @@ class _LoginViewState extends State<LoginView> {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            'Không gian làm việc thống nhất trên kiến trúc microservices cho quản lý nhà thuốc và dược sĩ.',
+                            'Không gian làm việc thống nhất cho quản lý và đội ngũ nhân viên nhà thuốc.',
                             style: LgText.body(lg, color: lg.ink2),
                           ),
                           const SizedBox(height: 32),
@@ -227,12 +231,17 @@ class _LoginViewState extends State<LoginView> {
                                     borderRadius: LgRadius.controlAll,
                                     border: Border.all(color: lg.hairline),
                                   ),
-                                  child: Icon(item.$1, size: 17, color: lg.ink2),
+                                  child: Icon(
+                                    item.$1,
+                                    size: 17,
+                                    color: lg.ink2,
+                                  ),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(item.$2, style: LgText.headline(lg)),
                                       const SizedBox(height: 2),
@@ -249,7 +258,7 @@ class _LoginViewState extends State<LoginView> {
                     ),
                     const Spacer(),
                     Text(
-                      'PharmaSOA • Hệ thống quản lý nhà thuốc GPP',
+                      'Hệ thống Quản lý Nhà thuốc PharmacySOA',
                       style: LgText.subhead(lg, color: lg.ink3),
                     ),
                   ],

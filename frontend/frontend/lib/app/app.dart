@@ -11,6 +11,7 @@ import '../data/repositories/sales_repository.dart';
 import '../features/auth/repositories/auth_repository.dart';
 import '../features/auth/services/auth_service.dart';
 import '../features/auth/viewmodels/auth_viewmodel.dart';
+import '../features/customers/viewmodels/customers_viewmodel.dart';
 import '../features/employees/viewmodels/employees_viewmodel.dart';
 import '../features/home/repositories/home_repository.dart';
 import '../features/home/viewmodels/home_viewmodel.dart';
@@ -96,7 +97,14 @@ class _PharmacyAppState extends State<PharmacyApp> {
           create: (_) => ImportsViewModel(_coreRepository),
         ),
         ChangeNotifierProvider(
-          create: (_) => SalesViewModel(_salesRepository, _coreRepository),
+          create: (_) => SalesViewModel(
+            _salesRepository,
+            _coreRepository,
+            _authRepository,
+          ),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => CustomersViewModel(_salesRepository),
         ),
         ChangeNotifierProvider(
           create: (_) => SuppliersViewModel(_coreRepository),
@@ -130,6 +138,7 @@ class _PharmacyAppState extends State<PharmacyApp> {
             onGenerateRoute: (settings) => AppRouter.onGenerateRoute(
               settings,
               isAuthenticated: () => authVm.isAuthenticated,
+              isManager: () => authVm.isManager,
             ),
           );
         },

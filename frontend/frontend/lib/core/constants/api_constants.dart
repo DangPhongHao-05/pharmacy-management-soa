@@ -102,10 +102,28 @@ class ApiConstants {
   static String salePayosCancel(int saleId, int orderCode) =>
       '/api/sale/sales/$saleId/payments/payos/$orderCode/cancel';
 
+  // Sales Service - Customers & Loyalty (/api/sale/customers)
+  static const String customers = '/api/sale/customers';
+  static String customerById(String id) => '/api/sale/customers/$id';
+  static String customerPoints(String id) => '/api/sale/customers/$id/points';
+  static String customerRedeemPoints(String id) =>
+      '/api/sale/customers/$id/points/redeem';
+  static String customerAdjustPoints(String id) =>
+      '/api/sale/customers/$id/points/adjust';
+  static String customerZaloOtp(String id) =>
+      '/api/sale/customers/$id/zalo-otp';
+
   // Reporting Service endpoints (FastAPI)
   static const String reportHealth = '/api/report/health';
   static const String reportSummary = '/api/report/summary';
   static const String reportRevenue = '/api/report/revenue';
   static const String reportTopMedicines = '/api/report/top-medicines';
   static const String reportInventory = '/api/report/inventory';
+  static const String reportSalesAnalytics = '/api/report/sales-analytics';
+  static const String reportInventoryAnalytics =
+      '/api/report/inventory-analytics';
+  static const String reportProcurementAnalytics =
+      '/api/report/procurement-analytics';
+  static const String reportLoyaltyAnalytics = '/api/report/loyalty-analytics';
+  static const String reportProfitAnalytics = '/api/report/profit-analytics';
 }

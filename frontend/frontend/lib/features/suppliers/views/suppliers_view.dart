@@ -8,6 +8,7 @@ import '../../../models/supplier_model.dart';
 import '../../../shared/extensions/context_extensions.dart';
 import '../../../shared/widgets/empty_state_widget.dart';
 import '../../../shared/widgets/lg/lg_widgets.dart';
+import '../../auth/viewmodels/auth_viewmodel.dart';
 import '../viewmodels/suppliers_viewmodel.dart';
 
 class SuppliersView extends StatefulWidget {
@@ -116,6 +117,7 @@ class _SuppliersViewState extends State<SuppliersView> {
   Widget build(BuildContext context) {
     final lg = LgColors.of(context);
     final vm = context.watch<SuppliersViewModel>();
+    final isManager = context.watch<AuthViewModel>().isManager;
     final pad = LgSpacing.pagePad(context);
 
     final q = _searchText.trim().toLowerCase();
@@ -164,19 +166,25 @@ class _SuppliersViewState extends State<SuppliersView> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            Text(
+                              '${filtered.length} nhà cung cấp',
+                              style: LgText.caption(lg),
+                            ),
+                            const SizedBox(width: 12),
                             LgButton(
                               label: 'Làm mới',
                               icon: Icons.refresh_rounded,
                               variant: LgButtonVariant.secondary,
                               onPressed: vm.loadSuppliers,
                             ),
-                            const SizedBox(width: 8),
-                            LgButton(
-                              label: 'Thêm nhà cung cấp',
-                              icon: Icons.add_rounded,
-                              variant: LgButtonVariant.accent,
-                              onPressed: () => _showSupplierModal(context),
-                            ),
+                            if (isManager) ...[
+                              const SizedBox(width: 8),
+                              LgButton(
+                                label: 'Thêm nhà cung cấp',
+                                icon: Icons.add_rounded,
+                                onPressed: () => _showSupplierModal(context),
+                              ),
+                            ],
                           ],
                         ),
                       ],
@@ -233,51 +241,52 @@ class _SuppliersViewState extends State<SuppliersView> {
                                   style: LgText.callout(lg),
                                 ),
                               ),
-                              LgTableColumn(
-                                header: 'Thao Tác',
-                                width: 100,
-                                align: TextAlign.end,
-                                cell: (_, s) => Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      tooltip: 'Sửa',
-                                      icon: Icon(Icons.edit_outlined,
-                                          size: 17, color: lg.ink2),
-                                      visualDensity: VisualDensity.compact,
-                                      onPressed: () => _showSupplierModal(
-                                        context,
-                                        existing: s,
+                              if (isManager)
+                                LgTableColumn(
+                                  header: 'Thao Tác',
+                                  width: 100,
+                                  align: TextAlign.end,
+                                  cell: (_, s) => Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        tooltip: 'Sửa',
+                                        icon: Icon(Icons.edit_outlined,
+                                            size: 17, color: lg.ink2),
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () => _showSupplierModal(
+                                          context,
+                                          existing: s,
+                                        ),
                                       ),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Xóa',
-                                      icon: Icon(Icons.delete_outline_rounded,
-                                          size: 17, color: lg.dangerText),
-                                      visualDensity: VisualDensity.compact,
-                                      onPressed: () async {
-                                        final ok = await showLgConfirmDialog(
-                                          context: context,
-                                          title: 'Xóa nhà cung cấp',
-                                          message:
-                                              'Bạn có chắc muốn xóa "${s.name}"?',
-                                          confirmLabel: 'Xóa',
-                                          destructive: true,
-                                        );
-                                        if (!ok || !context.mounted) return;
-                                        final err =
-                                            await vm.deleteSupplier(s.id);
-                                        if (context.mounted) {
-                                          context.showSnack(
-                                            err ?? 'Đã xóa nhà cung cấp',
-                                            isError: err != null,
+                                      IconButton(
+                                        tooltip: 'Xóa',
+                                        icon: Icon(Icons.delete_outline_rounded,
+                                            size: 17, color: lg.dangerText),
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () async {
+                                          final ok = await showLgConfirmDialog(
+                                            context: context,
+                                            title: 'Xóa nhà cung cấp',
+                                            message:
+                                                'Bạn có chắc muốn xóa "${s.name}"?',
+                                            confirmLabel: 'Xóa',
+                                            destructive: true,
                                           );
-                                        }
-                                      },
-                                    ),
-                                  ],
+                                          if (!ok || !context.mounted) return;
+                                          final err =
+                                              await vm.deleteSupplier(s.id);
+                                          if (context.mounted) {
+                                            context.showSnack(
+                                              err ?? 'Đã xóa nhà cung cấp',
+                                              isError: err != null,
+                                            );
+                                          }
+                                        },
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
                             ],
                           ),
                         ),

@@ -11,6 +11,8 @@ class SaleDetailModel {
   final int quantityBase;
   final double unitPrice;
   final double lineTotal;
+  final double? unitCost;
+  final double? totalCost;
 
   const SaleDetailModel({
     this.id = 0,
@@ -25,6 +27,8 @@ class SaleDetailModel {
     required this.quantityBase,
     required this.unitPrice,
     required this.lineTotal,
+    this.unitCost,
+    this.totalCost,
   });
 
   factory SaleDetailModel.fromJson(Map<String, dynamic> json) {
@@ -41,6 +45,8 @@ class SaleDetailModel {
       quantityBase: (json['quantityBase'] as num?)?.toInt() ?? 0,
       unitPrice: (json['unitPrice'] as num?)?.toDouble() ?? 0,
       lineTotal: (json['lineTotal'] as num?)?.toDouble() ?? 0,
+      unitCost: (json['unitCost'] as num?)?.toDouble(),
+      totalCost: (json['totalCost'] as num?)?.toDouble(),
     );
   }
 }
@@ -55,6 +61,7 @@ class PaymentModel {
   final double? cashReceived;
   final double? changeAmount;
   final DateTime? paidAt;
+  final int? createdBy;
 
   const PaymentModel({
     required this.id,
@@ -66,6 +73,7 @@ class PaymentModel {
     this.cashReceived,
     this.changeAmount,
     this.paidAt,
+    this.createdBy,
   });
 
   factory PaymentModel.fromJson(Map<String, dynamic> json) {
@@ -81,6 +89,7 @@ class PaymentModel {
       paidAt: json['paidAt'] != null
           ? DateTime.tryParse(json['paidAt'].toString())
           : null,
+      createdBy: (json['createdBy'] as num?)?.toInt(),
     );
   }
 }
@@ -120,8 +129,12 @@ class SaleModel {
   final String status; // PENDING, COMPLETED, CANCELLED
   final String paymentStatus; // UNPAID, PARTIAL, PAID
   final DateTime? paidAt;
+  final DateTime? stockDeductedAt;
   final DateTime createdAt;
   final int creatorUserId;
+  final String? creatorUsername;
+  final String? customerId;
+  final String? customerPhone;
   final List<SaleDetailModel> details;
   final List<PaymentModel> payments;
   final InvoiceModel? invoice;
@@ -134,8 +147,12 @@ class SaleModel {
     required this.status,
     required this.paymentStatus,
     this.paidAt,
+    this.stockDeductedAt,
     required this.createdAt,
     required this.creatorUserId,
+    this.creatorUsername,
+    this.customerId,
+    this.customerPhone,
     this.details = const [],
     this.payments = const [],
     this.invoice,
@@ -154,9 +171,15 @@ class SaleModel {
       paidAt: json['paidAt'] != null
           ? DateTime.tryParse(json['paidAt'].toString())
           : null,
+      stockDeductedAt: json['stockDeductedAt'] != null
+          ? DateTime.tryParse(json['stockDeductedAt'].toString())
+          : null,
       createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
           DateTime.now(),
       creatorUserId: (json['creatorUserId'] as num?)?.toInt() ?? 1,
+      creatorUsername: json['creatorUsername'] as String?,
+      customerId: json['customerId']?.toString(),
+      customerPhone: json['customerPhone'] as String?,
       details: rawDetails
           .map((e) => SaleDetailModel.fromJson(e as Map<String, dynamic>))
           .toList(),

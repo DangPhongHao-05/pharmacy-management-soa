@@ -28,6 +28,8 @@ services:
       - ./services/auth-service/PharmacyManagement-Auth/.env
     environment:
       SOA_PHARMACY_MANAGEMENT_EUREKA_URL: http://eureka-server:8761/eureka/
+      GOOGLE_REDIRECT_URI: ${SOA_PHARMACY_MANAGEMENT_AUTH_GOOGLE_REDIRECT_URI:-http://localhost:8000/api/auth/google/callback}
+      MEZON_REDIRECT_URI: ${SOA_PHARMACY_MANAGEMENT_AUTH_MEZON_REDIRECT_URI:-http://localhost:8000/api/auth/mezon/callback}
     depends_on:
       eureka-server:
         condition: service_healthy

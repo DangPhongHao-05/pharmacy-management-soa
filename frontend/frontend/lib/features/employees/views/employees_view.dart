@@ -333,8 +333,28 @@ class _EmployeesViewState extends State<EmployeesView> {
                                             CrossAxisAlignment.start,
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Text(e.fullName,
-                                              style: LgText.headline(lg)),
+                                          Row(
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  e.fullName,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: LgText.headline(lg),
+                                                ),
+                                              ),
+                                              if (authVm.currentUser?.id ==
+                                                  e.id) ...[
+                                                const SizedBox(width: 6),
+                                                const LgBadge(
+                                                  label: 'Bạn',
+                                                  tone: LgTone.info,
+                                                  dot: false,
+                                                ),
+                                              ],
+                                            ],
+                                          ),
                                           Text('@${e.username}',
                                               style: LgText.caption(lg)),
                                         ],
@@ -396,7 +416,7 @@ class _EmployeesViewState extends State<EmployeesView> {
                                       authVm.currentUser?.id == e.id;
                                   if (!authVm.isAdmin || isSelf) {
                                     return Text(
-                                      isSelf ? 'Bạn' : '-',
+                                      isSelf ? 'Bạn' : 'Chỉ xem',
                                       style: LgText.caption(lg),
                                     );
                                   }

@@ -1,3 +1,4 @@
+import '../../models/report_analytics_model.dart';
 import '../../models/report_model.dart';
 import '../../models/sale_model.dart';
 import '../datasources/reporting_remote_datasource.dart';
@@ -168,6 +169,88 @@ class ReportingRepository {
     }
   }
   Future<Map<String, dynamic>> getHealth() => _remote.getHealth();
+
+  Future<List<RevenuePointModel>> getRevenueSeries({
+    int days = 7,
+    bool completedOnly = false,
+  }) async {
+    final revRaw = await _remote.getRevenueSeries(
+      days: days,
+      completedOnly: completedOnly,
+    );
+    return revRaw
+        .map(
+          (e) => RevenuePointModel(
+            label: e['label'] as String? ?? '',
+            revenue: (e['revenue'] as num?)?.toDouble() ?? 0,
+            importCost: (e['importCost'] as num?)?.toDouble() ?? 0,
+          ),
+        )
+        .toList();
+  }
+
+  Future<SalesAnalyticsModel> getSalesAnalytics({
+    int? days,
+    String? fromDate,
+    String? toDate,
+    bool completedOnly = false,
+  }) async {
+    final res = await _remote.getSalesAnalytics(
+      days: days,
+      fromDate: fromDate,
+      toDate: toDate,
+      completedOnly: completedOnly,
+    );
+    return SalesAnalyticsModel.fromJson(res);
+  }
+
+  Future<InventoryAnalyticsModel> getInventoryAnalytics({
+    int expiringDays = 90,
+    int lowStockThreshold = 50,
+    int salesWindowDays = 30,
+  }) async {
+    final res = await _remote.getInventoryAnalytics(
+      expiringDays: expiringDays,
+      lowStockThreshold: lowStockThreshold,
+      salesWindowDays: salesWindowDays,
+    );
+    return InventoryAnalyticsModel.fromJson(res);
+  }
+
+  Future<ProcurementAnalyticsModel> getProcurementAnalytics({
+    int? days,
+    String? fromDate,
+    String? toDate,
+  }) async {
+    final res = await _remote.getProcurementAnalytics(
+      days: days,
+      fromDate: fromDate,
+      toDate: toDate,
+    );
+    return ProcurementAnalyticsModel.fromJson(res);
+  }
+
+  Future<LoyaltyAnalyticsModel> getLoyaltyAnalytics() async {
+    final res = await _remote.getLoyaltyAnalytics();
+    return LoyaltyAnalyticsModel.fromJson(res);
+  }
+
+  Future<ProfitAnalyticsModel> getProfitAnalytics({
+    int? days,
+    String? fromDate,
+    String? toDate,
+    bool completedOnly = false,
+    int expiringDays = 90,
+  }) async {
+    final res = await _remote.getProfitAnalytics(
+      days: days,
+      fromDate: fromDate,
+      toDate: toDate,
+      completedOnly: completedOnly,
+      expiringDays: expiringDays,
+    );
+    return ProfitAnalyticsModel.fromJson(res);
+  }
 
   Future<InventoryReportModel> getInventoryReport({
     int expiringDays = 90,

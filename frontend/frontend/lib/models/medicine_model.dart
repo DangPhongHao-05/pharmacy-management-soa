@@ -84,6 +84,7 @@ class MedicineCatalogModel {
   final String baseUnit;
   final double salePrice;
   final String status;
+  final String? imageUrl;
 
   const MedicineCatalogModel({
     required this.id,
@@ -92,6 +93,7 @@ class MedicineCatalogModel {
     required this.baseUnit,
     required this.salePrice,
     required this.status,
+    this.imageUrl,
   });
 
   factory MedicineCatalogModel.fromJson(Map<String, dynamic> json) {
@@ -102,6 +104,7 @@ class MedicineCatalogModel {
       baseUnit: json['baseUnit'] as String? ?? 'Viên',
       salePrice: (json['salePrice'] as num?)?.toDouble() ?? 0,
       status: json['status'] as String? ?? 'ACTIVE',
+      imageUrl: json['imageUrl'] as String?,
     );
   }
 }
@@ -112,6 +115,7 @@ class MedicineStockSummaryModel {
   final String medicineName;
   final String baseUnit;
   final String status;
+  final String? imageUrl;
   final int totalQuantity;
   final int availableQuantity;
   final int expiredQuantity;
@@ -128,6 +132,7 @@ class MedicineStockSummaryModel {
     required this.medicineName,
     required this.baseUnit,
     required this.status,
+    this.imageUrl,
     required this.totalQuantity,
     required this.availableQuantity,
     required this.expiredQuantity,
@@ -146,6 +151,7 @@ class MedicineStockSummaryModel {
       medicineName: json['medicineName'] as String? ?? '',
       baseUnit: json['baseUnit'] as String? ?? 'Viên',
       status: json['status'] as String? ?? 'ACTIVE',
+      imageUrl: json['imageUrl'] as String?,
       totalQuantity: (json['totalQuantity'] as num?)?.toInt() ?? 0,
       availableQuantity: (json['availableQuantity'] as num?)?.toInt() ?? 0,
       expiredQuantity: (json['expiredQuantity'] as num?)?.toInt() ?? 0,

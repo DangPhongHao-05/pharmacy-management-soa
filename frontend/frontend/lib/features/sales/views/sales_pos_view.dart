@@ -1,7 +1,9 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+
 import '../../../app/theme/lg_tokens.dart';
 import '../../../core/utils/validators.dart';
 import '../../../core/widgets/custom_text_field.dart';
@@ -12,6 +14,8 @@ import '../../../shared/extensions/context_extensions.dart';
 import '../../../shared/extensions/format_extensions.dart';
 import '../../../shared/widgets/empty_state_widget.dart';
 import '../../../shared/widgets/lg/lg_widgets.dart';
+import '../../auth/viewmodels/auth_viewmodel.dart';
+import '../../customers/widgets/zalo_otp_modal.dart';
 import '../viewmodels/sales_viewmodel.dart';
 
 class SalesPosView extends StatefulWidget {
@@ -25,13 +29,17 @@ class _SalesPosViewState extends State<SalesPosView> {
   int _tab = 0; // 0 = POS, 1 = Lịch sử đơn bán
   final _searchCtrl = TextEditingController();
   final _discountCtrl = TextEditingController();
+  final _customerPhoneCtrl = TextEditingController();
+  final _customerNameCtrl = TextEditingController();
   String _searchText = '';
 
   @override
   void initState() {
     super.initState();
     Future.microtask(() {
-      if (mounted) context.read<SalesViewModel>().loadInitial();
+      if (!mounted) return;
+      final isManager = context.read<AuthViewModel>().isManager;
+      context.read<SalesViewModel>().loadInitial(isManager: isManager);
     });
   }
 
@@ -39,7 +47,46 @@ class _SalesPosViewState extends State<SalesPosView> {
   void dispose() {
     _searchCtrl.dispose();
     _discountCtrl.dispose();
+    _customerPhoneCtrl.dispose();
+    _customerNameCtrl.dispose();
     super.dispose();
+  }
+
+  String _getSellerLabel(int? creatorUserId, [String? creatorUsername]) {
+    final vm = context.read<SalesViewModel>();
+    final me = context.read<AuthViewModel>().currentUser;
+    if (creatorUserId != null && vm.staffMap.containsKey(creatorUserId)) {
+      return vm.staffMap[creatorUserId]!;
+    }
+    if (creatorUsername != null && creatorUsername.trim().isNotEmpty) {
+      return creatorUsername.trim();
+    }
+    if (me != null && creatorUserId != null && me.id == creatorUserId) {
+      return me.effectiveName;
+    }
+    return creatorUserId != null ? 'NV #$creatorUserId' : '—';
+  }
+
+  void _resetCustomerFields() {
+    _customerPhoneCtrl.clear();
+    _customerNameCtrl.clear();
+    context.read<SalesViewModel>().resetCustomerState();
+  }
+
+  Future<void> _lookupCustomer() async {
+    final vm = context.read<SalesViewModel>();
+    try {
+      final foundName = await vm.lookupCustomerByPhone(_customerPhoneCtrl.text);
+      if (foundName != null) {
+        _customerNameCtrl.text = foundName;
+      } else if (vm.customerLookupStatus == CustomerLookupStatus.found) {
+        _customerNameCtrl.clear();
+      }
+    } catch (e) {
+      if (mounted) {
+        context.showSnack('Số điện thoại không hợp lệ: $e', isError: true);
+      }
+    }
   }
 
   Future<void> _pickBatchAndAdd(
@@ -47,6 +94,7 @@ class _SalesPosViewState extends State<SalesPosView> {
     MedicineStockSummaryModel medicine,
   ) async {
     final vm = context.read<SalesViewModel>();
+    final isManager = context.read<AuthViewModel>().isManager;
     final results = await Future.wait([
       vm.getAvailableBatches(medicine.medicineId),
       vm.getUnitsForMedicine(medicine),
@@ -64,11 +112,13 @@ class _SalesPosViewState extends State<SalesPosView> {
       return;
     }
 
+    final basePrice = vm.priceMap[medicine.medicineId] ??
+        (medicine.salePrice > 0 ? medicine.salePrice : 5000);
     BatchDetailModel selectedBatch = batches.first;
     MedicineUnitModel? selectedUnit = units.isNotEmpty ? units.first : null;
     final qtyCtrl = TextEditingController(text: '1');
     final priceCtrl = TextEditingController(
-      text: ((medicine.salePrice > 0 ? medicine.salePrice : 5000) *
+      text: ((basePrice > 0 ? basePrice : 5000) *
               (selectedUnit?.conversionToBase ?? 1))
           .toInt()
           .toString(),
@@ -132,10 +182,9 @@ class _SalesPosViewState extends State<SalesPosView> {
                     if (u != null) {
                       setLocal(() {
                         selectedUnit = u;
-                        final basePrice =
-                            medicine.salePrice > 0 ? medicine.salePrice : 5000;
+                        final bp = basePrice > 0 ? basePrice : 5000;
                         priceCtrl.text =
-                            (basePrice * u.conversionToBase).toInt().toString();
+                            (bp * u.conversionToBase).toInt().toString();
                       });
                     }
                   },
@@ -143,6 +192,7 @@ class _SalesPosViewState extends State<SalesPosView> {
               ],
               const SizedBox(height: 12),
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
                     child: CustomTextField(
@@ -154,11 +204,24 @@ class _SalesPosViewState extends State<SalesPosView> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: CustomTextField(
-                      controller: priceCtrl,
-                      label: 'Đơn giá (đ)',
-                      keyboardType: TextInputType.number,
-                      validator: Validators.positiveNumber,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        CustomTextField(
+                          controller: priceCtrl,
+                          label: 'Đơn giá (đ)',
+                          keyboardType: TextInputType.number,
+                          enabled: isManager,
+                          validator: Validators.positiveNumber,
+                        ),
+                        if (!isManager) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Giá niêm yết theo hệ thống (chỉ Quản lý được sửa).',
+                            style: LgText.caption(LgColors.of(ctx)),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ],
@@ -175,12 +238,13 @@ class _SalesPosViewState extends State<SalesPosView> {
         ),
         LgButton(
           label: 'Thêm vào giỏ',
-          variant: LgButtonVariant.accent,
           onPressed: () {
             if (!formKey.currentState!.validate()) return;
             final qty = int.parse(qtyCtrl.text.trim());
-            final price = double.parse(priceCtrl.text.trim());
             final factor = selectedUnit?.conversionToBase ?? 1;
+            final price = isManager
+                ? double.parse(priceCtrl.text.trim())
+                : ((basePrice > 0 ? basePrice : 5000.0) * factor).toDouble();
             if (qty * factor > selectedBatch.quantity) {
               context.showSnack(
                 'Số lượng quy đổi (${qty * factor}) vượt quá tồn lô (${selectedBatch.quantity} ${medicine.baseUnit})',
@@ -207,8 +271,13 @@ class _SalesPosViewState extends State<SalesPosView> {
   Future<void> _submitCartAndPay(BuildContext context) async {
     final vm = context.read<SalesViewModel>();
     try {
-      final sale = await vm.submitSale();
+      final sale = await vm.submitSale(
+        customerPhone: _customerPhoneCtrl.text,
+        customerName: _customerNameCtrl.text,
+      );
       _discountCtrl.clear();
+      _customerPhoneCtrl.clear();
+      _customerNameCtrl.clear();
       if (!context.mounted || sale == null) return;
       context.showSnack('Đã tạo đơn #${sale.id}. Tiến hành thanh toán.');
       await _showPaymentModal(context, sale);
@@ -258,10 +327,7 @@ class _SalesPosViewState extends State<SalesPosView> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text('Tổng thanh toán', style: LgText.callout(lg)),
-                    Text(
-                      sale.totalPrice.toVnd(),
-                      style: LgText.title1(lg),
-                    ),
+                    Text(sale.totalPrice.toVnd(), style: LgText.title1(lg)),
                   ],
                 ),
               ),
@@ -274,7 +340,11 @@ class _SalesPosViewState extends State<SalesPosView> {
                 children: [
                   for (final m in const [
                     ('CASH', 'Tiền mặt', Icons.payments_outlined),
-                    ('BANK_TRANSFER', 'Chuyển khoản', Icons.account_balance_outlined),
+                    (
+                      'BANK_TRANSFER',
+                      'Chuyển khoản',
+                      Icons.account_balance_outlined
+                    ),
                     ('CARD', 'Thẻ', Icons.credit_card_outlined),
                     ('E_WALLET', 'Ví điện tử', Icons.wallet_outlined),
                     ('PAYOS', 'VietQR payOS', Icons.qr_code_2_rounded),
@@ -373,7 +443,6 @@ class _SalesPosViewState extends State<SalesPosView> {
         ),
         LgButton(
           label: method == 'PAYOS' ? 'Tạo mã VietQR' : 'Xác nhận thu tiền',
-          variant: LgButtonVariant.accent,
           loading: isProcessing,
           onPressed: () async {
             if (method == 'PAYOS') {
@@ -403,7 +472,7 @@ class _SalesPosViewState extends State<SalesPosView> {
               }
             }
             isProcessing = true;
-            final err = await vm.paySale(
+            final result = await vm.paySale(
               saleId: sale.id,
               method: method,
               amount: sale.totalPrice,
@@ -414,10 +483,17 @@ class _SalesPosViewState extends State<SalesPosView> {
             if (!ctx.mounted) return;
             Navigator.pop(ctx);
             if (context.mounted) {
-              if (err != null) {
-                context.showSnack(err, isError: true);
+              if (result.error != null) {
+                context.showSnack(result.error!, isError: true);
               } else {
-                context.showSnack('Thanh toán thành công đơn #${sale.id}');
+                final loyalty = result.loyalty;
+                if (loyalty != null && loyalty.pointsEarned > 0) {
+                  context.showSnack(
+                    'Thanh toán thành công đơn #${sale.id} (+${loyalty.pointsEarned} điểm · Tổng ${loyalty.totalPoints} điểm)',
+                  );
+                } else {
+                  context.showSnack('Thanh toán thành công đơn #${sale.id}');
+                }
                 await _showInvoiceModal(context, sale.id);
               }
             }
@@ -506,14 +582,13 @@ class _SalesPosViewState extends State<SalesPosView> {
                 ),
               const SizedBox(height: 12),
               LgBadge(
-                label: status == 'PAID' ? 'Đã thanh toán' : 'Đang chờ thanh toán',
+                label: status == 'PAID'
+                    ? 'Đã thanh toán'
+                    : 'Đang chờ thanh toán',
                 tone: status == 'PAID' ? LgTone.success : LgTone.warning,
               ),
               const SizedBox(height: 8),
-              Text(
-                'Tự động cập nhật mỗi 3 giây.',
-                style: LgText.caption(lg),
-              ),
+              Text('Tự động cập nhật mỗi 3 giây.', style: LgText.caption(lg)),
             ],
           );
         },
@@ -543,8 +618,9 @@ class _SalesPosViewState extends State<SalesPosView> {
                 saleId: sale.id,
                 orderCode: intentId,
               );
-              final paid = (res['payment'] as Map?)?['paymentStatus'] == 'PAID' ||
-                  res['status'] == 'PAID';
+              final paid =
+                  (res['payment'] as Map?)?['paymentStatus'] == 'PAID' ||
+                      res['status'] == 'PAID';
               if (paid) {
                 pollTimer?.cancel();
                 if (ctx.mounted) Navigator.pop(ctx);
@@ -628,6 +704,19 @@ class _SalesPosViewState extends State<SalesPosView> {
                       dot: false,
                       tabular: true,
                     ),
+                  if (sale.customerPhone != null &&
+                      sale.customerPhone!.isNotEmpty)
+                    LgBadge(
+                      label: 'KH: ${sale.customerPhone}',
+                      tone: LgTone.info,
+                      dot: false,
+                    ),
+                  LgBadge(
+                    label:
+                        'Người lập đơn: ${_getSellerLabel(sale.creatorUserId, sale.creatorUsername)}',
+                    tone: LgTone.neutral,
+                    dot: false,
+                  ),
                 ],
               ),
               const SizedBox(height: 14),
@@ -689,12 +778,16 @@ class _SalesPosViewState extends State<SalesPosView> {
                 ],
               ),
               const SizedBox(height: 16),
-              Text('Lịch sử thanh toán (${payments.length})',
-                  style: LgText.headline(lg)),
+              Text(
+                'Lịch sử thanh toán (${payments.length})',
+                style: LgText.headline(lg),
+              ),
               const SizedBox(height: 8),
               if (payments.isEmpty)
-                Text('Chưa có giao dịch thanh toán nào.',
-                    style: LgText.callout(lg))
+                Text(
+                  'Chưa có giao dịch thanh toán nào.',
+                  style: LgText.callout(lg),
+                )
               else
                 for (final p in payments)
                   Container(
@@ -723,6 +816,10 @@ class _SalesPosViewState extends State<SalesPosView> {
                                   p.paidAt!.toDateTimeShort(),
                                   style: LgText.caption(lg),
                                 ),
+                              Text(
+                                'Người thu: ${p.createdBy != null ? _getSellerLabel(p.createdBy) : (p.method == 'PAYOS' ? 'Hệ thống (PayOS)' : '—')}',
+                                style: LgText.caption(lg),
+                              ),
                             ],
                           ),
                         ),
@@ -782,6 +879,26 @@ class _SalesPosViewState extends State<SalesPosView> {
     }
     if (!context.mounted) return;
     final lines = inv['lines'] as List<dynamic>? ?? [];
+    final cashier = inv['cashier'] as Map<String, dynamic>?;
+    final cashierId = (cashier?['userId'] as num?)?.toInt();
+    final cashierName = cashier?['username'] as String?;
+    final issuedAt = DateTime.tryParse(inv['issuedAt']?.toString() ?? '');
+    final payments = (inv['payments'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .where((p) => p['paymentStatus'] == 'PAID')
+        .toList();
+    String? collectorLabel;
+    if (payments.isNotEmpty) {
+      final latestPaid = payments.last;
+      final createdBy = (latestPaid['createdBy'] as num?)?.toInt();
+      if (createdBy != null) {
+        collectorLabel = _getSellerLabel(createdBy);
+      } else if (latestPaid['method'] == 'PAYOS') {
+        collectorLabel = 'Hệ thống (PayOS)';
+      } else {
+        collectorLabel = '—';
+      }
+    }
 
     await showLgModal(
       context: context,
@@ -794,16 +911,27 @@ class _SalesPosViewState extends State<SalesPosView> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'PharmaSOA',
+            'PharmacySOA',
             textAlign: TextAlign.center,
             style: LgText.title2(lg),
           ),
           const SizedBox(height: 2),
           Text(
-            'Mã đơn #$saleId',
+            'Mã đơn #$saleId${issuedAt != null ? ' · ${issuedAt.toDateTimeShort()}' : ''}',
             textAlign: TextAlign.center,
             style: LgText.callout(lg),
           ),
+          Text(
+            'Người lập đơn: ${_getSellerLabel(cashierId, cashierName)}',
+            textAlign: TextAlign.center,
+            style: LgText.caption(lg),
+          ),
+          if (collectorLabel != null)
+            Text(
+              'Người thu: $collectorLabel',
+              textAlign: TextAlign.center,
+              style: LgText.caption(lg),
+            ),
           Divider(height: 20, color: lg.hairline),
           for (final l in lines)
             Padding(
@@ -865,6 +993,10 @@ class _SalesPosViewState extends State<SalesPosView> {
       maxWidth: 460,
       builder: (ctx) => _CartPane(
         discountCtrl: _discountCtrl,
+        customerPhoneCtrl: _customerPhoneCtrl,
+        customerNameCtrl: _customerNameCtrl,
+        onLookupCustomer: _lookupCustomer,
+        onResetCustomer: _resetCustomerFields,
         inModal: true,
         onCheckout: () {
           Navigator.pop(ctx);
@@ -878,6 +1010,7 @@ class _SalesPosViewState extends State<SalesPosView> {
   Widget build(BuildContext context) {
     final lg = LgColors.of(context);
     final vm = context.watch<SalesViewModel>();
+    final isManager = context.watch<AuthViewModel>().isManager;
     final pad = LgSpacing.pagePad(context);
 
     if (vm.isLoading) {
@@ -892,7 +1025,7 @@ class _SalesPosViewState extends State<SalesPosView> {
         action: LgButton(
           label: 'Thử lại',
           icon: Icons.refresh_rounded,
-          onPressed: vm.loadInitial,
+          onPressed: () => vm.loadInitial(isManager: isManager),
         ),
       );
     }
@@ -920,8 +1053,9 @@ class _SalesPosViewState extends State<SalesPosView> {
                 label: 'Làm mới',
                 icon: Icons.refresh_rounded,
                 variant: LgButtonVariant.secondary,
-                onPressed: () =>
-                    _tab == 0 ? vm.loadInitial() : vm.loadHistory(),
+                onPressed: () => _tab == 0
+                    ? vm.loadInitial(isManager: isManager)
+                    : vm.loadHistory(),
               ),
             ],
           ),
@@ -971,6 +1105,8 @@ class _SalesPosViewState extends State<SalesPosView> {
                     itemBuilder: (ctx, i) {
                       final m = filtered[i];
                       final available = m.availableQuantity > 0;
+                      final displayPrice = vm.priceMap[m.medicineId] ??
+                          (m.salePrice > 0 ? m.salePrice : 5000);
                       return InkWell(
                         onTap: available
                             ? () => _pickBatchAndAdd(context, m)
@@ -982,6 +1118,8 @@ class _SalesPosViewState extends State<SalesPosView> {
                           ),
                           child: Row(
                             children: [
+                              LgMedicineImage(imageUrl: m.imageUrl, size: 40),
+                              const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1003,8 +1141,7 @@ class _SalesPosViewState extends State<SalesPosView> {
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   Text(
-                                    (m.salePrice > 0 ? m.salePrice : 5000)
-                                        .toVnd(),
+                                    displayPrice.toVnd(),
                                     style: LgText.tabular(
                                       lg,
                                       weight: FontWeight.w600,
@@ -1037,11 +1174,15 @@ class _SalesPosViewState extends State<SalesPosView> {
           Expanded(flex: 3, child: catalogPane),
           const SizedBox(width: 16),
           SizedBox(
-            width: 360,
+            width: 372,
             child: LgCard(
               padded: false,
               child: _CartPane(
                 discountCtrl: _discountCtrl,
+                customerPhoneCtrl: _customerPhoneCtrl,
+                customerNameCtrl: _customerNameCtrl,
+                onLookupCustomer: _lookupCustomer,
+                onResetCustomer: _resetCustomerFields,
                 onCheckout: () => _submitCartAndPay(context),
               ),
             ),
@@ -1074,7 +1215,6 @@ class _SalesPosViewState extends State<SalesPosView> {
                 LgButton(
                   label: 'Mở giỏ hàng',
                   icon: Icons.shopping_cart_outlined,
-                  variant: LgButtonVariant.accent,
                   onPressed: () => _showMobileCartSheet(context),
                 ),
               ],
@@ -1106,6 +1246,7 @@ class _SalesPosViewState extends State<SalesPosView> {
               SizedBox(
                 width: 170,
                 child: DropdownButtonFormField<String>(
+                  key: ValueKey('status-${vm.statusFilter ?? ''}'),
                   initialValue: vm.statusFilter ?? '',
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Trạng thái đơn'),
@@ -1124,6 +1265,7 @@ class _SalesPosViewState extends State<SalesPosView> {
               SizedBox(
                 width: 185,
                 child: DropdownButtonFormField<String>(
+                  key: ValueKey('pay-${vm.paymentStatusFilter ?? ''}'),
                   initialValue: vm.paymentStatusFilter ?? '',
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Thanh toán'),
@@ -1131,7 +1273,7 @@ class _SalesPosViewState extends State<SalesPosView> {
                     DropdownMenuItem(value: '', child: Text('Tất cả')),
                     DropdownMenuItem(value: 'PENDING', child: Text('Chờ thu')),
                     DropdownMenuItem(value: 'PARTIAL', child: Text('Một phần')),
-                    DropdownMenuItem(value: 'PAID', child: Text('Đã thanh toán')),
+                    DropdownMenuItem(value: 'PAID', child: Text('Đã trả')),
                     DropdownMenuItem(value: 'REFUNDED', child: Text('Hoàn tiền')),
                   ],
                   onChanged: (v) => vm.setFilters(
@@ -1184,7 +1326,7 @@ class _SalesPosViewState extends State<SalesPosView> {
                       Expanded(
                         child: SingleChildScrollView(
                           child: LgDataTable<SaleModel>(
-                            minWidth: 760,
+                            minWidth: 920,
                             rows: vm.salesHistory,
                             emptyWidget: const Padding(
                               padding: EdgeInsets.all(32),
@@ -1196,24 +1338,50 @@ class _SalesPosViewState extends State<SalesPosView> {
                             columns: [
                               LgTableColumn(
                                 header: 'Mã Đơn',
-                                width: 88,
-                                cell: (_, s) => Text(
-                                  '#${s.id}',
-                                  style: LgText.tabular(lg,
-                                      weight: FontWeight.w600),
+                                width: 125,
+                                cell: (_, s) => Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '#${s.id}',
+                                      style: LgText.tabular(
+                                        lg,
+                                        weight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    if (s.customerPhone != null &&
+                                        s.customerPhone!.isNotEmpty)
+                                      Text(
+                                        'KH: ${s.customerPhone}',
+                                        style: LgText.caption(lg),
+                                      ),
+                                  ],
                                 ),
                               ),
                               LgTableColumn(
                                 header: 'Ngày Tạo',
-                                flex: 2,
+                                width: 145,
                                 cell: (_, s) => Text(
                                   s.createdAt.toDateTimeShort(),
                                   style: LgText.callout(lg),
                                 ),
                               ),
                               LgTableColumn(
+                                header: 'Người Lập Đơn',
+                                flex: 2,
+                                cell: (_, s) => Text(
+                                  _getSellerLabel(
+                                    s.creatorUserId,
+                                    s.creatorUsername,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: LgText.callout(lg),
+                                ),
+                              ),
+                              LgTableColumn(
                                 header: 'Trạng Thái',
-                                width: 125,
+                                width: 118,
                                 cell: (_, s) => LgBadge(
                                   label: s.status == 'COMPLETED'
                                       ? 'Hoàn tất'
@@ -1229,13 +1397,11 @@ class _SalesPosViewState extends State<SalesPosView> {
                               ),
                               LgTableColumn(
                                 header: 'Thanh Toán',
-                                width: 130,
+                                width: 118,
                                 cell: (_, s) => LgBadge(
                                   label: s.paymentStatus == 'PAID'
                                       ? 'Đã trả'
-                                      : s.paymentStatus == 'REFUNDED'
-                                          ? 'Hoàn tiền'
-                                          : 'Chưa trả',
+                                      : s.paymentStatus,
                                   tone: s.paymentStatus == 'PAID'
                                       ? LgTone.success
                                       : LgTone.neutral,
@@ -1243,17 +1409,19 @@ class _SalesPosViewState extends State<SalesPosView> {
                               ),
                               LgTableColumn(
                                 header: 'Tổng Tiền',
-                                width: 130,
+                                width: 125,
                                 align: TextAlign.end,
                                 cell: (_, s) => Text(
                                   s.totalPrice.toVnd(),
-                                  style: LgText.tabular(lg,
-                                      weight: FontWeight.w600),
+                                  style: LgText.tabular(
+                                    lg,
+                                    weight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                               LgTableColumn(
                                 header: 'Thao Tác',
-                                width: 210,
+                                width: 205,
                                 align: TextAlign.end,
                                 cell: (_, s) => Wrap(
                                   spacing: 4,
@@ -1261,16 +1429,22 @@ class _SalesPosViewState extends State<SalesPosView> {
                                   children: [
                                     IconButton(
                                       tooltip: 'Chi tiết & thanh toán',
-                                      icon: Icon(Icons.visibility_outlined,
-                                          size: 17, color: lg.ink2),
+                                      icon: Icon(
+                                        Icons.visibility_outlined,
+                                        size: 17,
+                                        color: lg.ink2,
+                                      ),
                                       visualDensity: VisualDensity.compact,
                                       onPressed: () =>
                                           _showSaleDetailModal(context, s.id),
                                     ),
                                     IconButton(
                                       tooltip: 'Hóa đơn',
-                                      icon: Icon(Icons.receipt_outlined,
-                                          size: 17, color: lg.ink2),
+                                      icon: Icon(
+                                        Icons.receipt_outlined,
+                                        size: 17,
+                                        color: lg.ink2,
+                                      ),
                                       visualDensity: VisualDensity.compact,
                                       onPressed: () =>
                                           _showInvoiceModal(context, s.id),
@@ -1280,14 +1454,16 @@ class _SalesPosViewState extends State<SalesPosView> {
                                       LgButton(
                                         label: 'Thu tiền',
                                         size: LgButtonSize.xs,
-                                        variant: LgButtonVariant.accent,
                                         onPressed: () =>
                                             _showPaymentModal(context, s),
                                       ),
                                       IconButton(
                                         tooltip: 'Hủy đơn',
-                                        icon: Icon(Icons.cancel_outlined,
-                                            size: 17, color: lg.dangerText),
+                                        icon: Icon(
+                                          Icons.cancel_outlined,
+                                          size: 17,
+                                          color: lg.dangerText,
+                                        ),
                                         visualDensity: VisualDensity.compact,
                                         onPressed: () async {
                                           final ok = await showLgConfirmDialog(
@@ -1357,11 +1533,19 @@ class _SalesPosViewState extends State<SalesPosView> {
 
 class _CartPane extends StatelessWidget {
   final TextEditingController discountCtrl;
+  final TextEditingController customerPhoneCtrl;
+  final TextEditingController customerNameCtrl;
+  final VoidCallback onLookupCustomer;
+  final VoidCallback onResetCustomer;
   final VoidCallback onCheckout;
   final bool inModal;
 
   const _CartPane({
     required this.discountCtrl,
+    required this.customerPhoneCtrl,
+    required this.customerNameCtrl,
+    required this.onLookupCustomer,
+    required this.onResetCustomer,
     required this.onCheckout,
     this.inModal = false,
   });
@@ -1370,6 +1554,8 @@ class _CartPane extends StatelessWidget {
   Widget build(BuildContext context) {
     final lg = LgColors.of(context);
     final vm = context.watch<SalesViewModel>();
+    final matched = vm.matchedCustomer;
+    final status = vm.customerLookupStatus;
 
     final itemsList = vm.cart.isEmpty
         ? Padding(
@@ -1403,8 +1589,11 @@ class _CartPane extends StatelessWidget {
                           ),
                         ),
                         IconButton(
-                          icon: Icon(Icons.close_rounded,
-                              size: 16, color: lg.ink3),
+                          icon: Icon(
+                            Icons.close_rounded,
+                            size: 16,
+                            color: lg.ink3,
+                          ),
                           visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints.tightFor(
@@ -1467,6 +1656,8 @@ class _CartPane extends StatelessWidget {
                     onPressed: () {
                       vm.clearCart();
                       discountCtrl.clear();
+                      customerPhoneCtrl.clear();
+                      customerNameCtrl.clear();
                     },
                   ),
               ],
@@ -1481,6 +1672,114 @@ class _CartPane extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // Customer Loyalty Lookup
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: CustomTextField(
+                      controller: customerPhoneCtrl,
+                      label: 'Khách hàng tích điểm (tuỳ chọn)',
+                      hint: 'SĐT (vd: 0901234567)',
+                      keyboardType: TextInputType.phone,
+                      onChanged: (_) => vm.clearCustomerLookupIfEdited(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: customerPhoneCtrl,
+                    builder: (_, val, _) => LgButton(
+                      label: 'Tra',
+                      variant: LgButtonVariant.secondary,
+                      size: LgButtonSize.md,
+                      loading: status == CustomerLookupStatus.loading,
+                      onPressed:
+                          val.text.trim().isEmpty ? null : onLookupCustomer,
+                    ),
+                  ),
+                ],
+              ),
+              if (status == CustomerLookupStatus.found && matched != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: lg.surface2,
+                    borderRadius: LgRadius.controlAll,
+                    border: Border.all(color: lg.hairline),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${matched.fullName?.isNotEmpty == true ? matched.fullName : matched.phone} · ${matched.totalPoints} điểm',
+                              style: LgText.caption(
+                                lg,
+                                color: lg.ink,
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                LgBadge(
+                                  label: matched.zaloLinked
+                                      ? 'Đã liên kết Zalo'
+                                      : 'Chưa liên kết Zalo',
+                                  tone: matched.zaloLinked
+                                      ? LgTone.success
+                                      : LgTone.neutral,
+                                ),
+                                if (!matched.zaloLinked)
+                                  LgButton(
+                                    label: 'OTP Zalo',
+                                    size: LgButtonSize.xs,
+                                    variant: LgButtonVariant.secondary,
+                                    onPressed: () => showZaloOtpModal(
+                                      context,
+                                      matched,
+                                      onAlreadyLinked: () =>
+                                          vm.markMatchedCustomerZaloLinked(
+                                        matched.id,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Bỏ chọn khách hàng',
+                        icon: Icon(Icons.close_rounded,
+                            size: 16, color: lg.ink3),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: onResetCustomer,
+                      ),
+                    ],
+                  ),
+                ),
+              ] else if (status == CustomerLookupStatus.notFound) ...[
+                const SizedBox(height: 8),
+                CustomTextField(
+                  controller: customerNameCtrl,
+                  label: 'Tên khách hàng (khách mới)',
+                  hint: 'Nhập họ tên nếu có',
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Khách mới — tự tạo tài khoản tích điểm khi lập đơn.',
+                  style: LgText.caption(lg),
+                ),
+              ],
+              const SizedBox(height: 12),
               CustomTextField(
                 controller: discountCtrl,
                 label: 'Giảm giá (đ)',
@@ -1505,7 +1804,6 @@ class _CartPane extends StatelessWidget {
               LgButton(
                 label: 'Tạo đơn & Thanh toán',
                 icon: Icons.check_rounded,
-                variant: LgButtonVariant.accent,
                 size: LgButtonSize.lg,
                 fullWidth: true,
                 loading: vm.isSubmitting,

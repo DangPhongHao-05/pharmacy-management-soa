@@ -67,6 +67,7 @@ class MedicinesViewModel extends ChangeNotifier {
           medicineName: med.name,
           baseUnit: med.baseUnit,
           status: med.status,
+          imageUrl: med.imageUrl ?? stock?.imageUrl,
           totalQuantity: stock?.totalQuantity ?? 0,
           availableQuantity: stock?.availableQuantity ?? 0,
           expiredQuantity: stock?.expiredQuantity ?? 0,
@@ -189,6 +190,7 @@ class MedicinesViewModel extends ChangeNotifier {
     required String name,
     required String baseUnit,
     required int salePrice,
+    String? imageUrl,
   }) async {
     try {
       if (id == null) {
@@ -197,6 +199,7 @@ class MedicinesViewModel extends ChangeNotifier {
           name: name,
           baseUnit: baseUnit,
           salePrice: salePrice,
+          imageUrl: imageUrl,
         );
       } else {
         await _coreRepository.updateMedicine(
@@ -205,6 +208,7 @@ class MedicinesViewModel extends ChangeNotifier {
           name: name,
           baseUnit: baseUnit,
           salePrice: salePrice,
+          imageUrl: imageUrl,
         );
       }
       await loadInitial();
