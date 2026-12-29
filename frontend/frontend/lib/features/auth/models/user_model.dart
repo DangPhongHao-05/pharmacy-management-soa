@@ -7,6 +7,7 @@ class UserModel {
   final String? displayName;
   final String? email;
   final bool emailVerified;
+  final bool twoFactorEnabled;
   final String? avatarUrl;
   final String? provider;
   final String role; // MANAGER, STAFF (legacy: Admin, Pharmacist, Staff)
@@ -20,6 +21,7 @@ class UserModel {
     this.displayName,
     this.email,
     this.emailVerified = false,
+    this.twoFactorEnabled = false,
     this.avatarUrl,
     this.provider,
     required this.role,
@@ -59,6 +61,7 @@ class UserModel {
     String? displayName,
     String? email,
     bool? emailVerified,
+    bool? twoFactorEnabled,
     String? avatarUrl,
     String? provider,
     String? role,
@@ -73,6 +76,7 @@ class UserModel {
       displayName: nextDisplay,
       email: email ?? this.email,
       emailVerified: emailVerified ?? this.emailVerified,
+      twoFactorEnabled: twoFactorEnabled ?? this.twoFactorEnabled,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       provider: provider ?? this.provider,
       role: role ?? this.role,
@@ -102,6 +106,9 @@ class UserModel {
       emailVerified: json['email_verified'] as bool? ??
           json['emailVerified'] as bool? ??
           false,
+      twoFactorEnabled: json['two_factor_enabled'] as bool? ??
+          json['twoFactorEnabled'] as bool? ??
+          false,
       avatarUrl: json['avatar_url'] as String? ?? json['avatarUrl'] as String?,
       provider: json['provider'] as String?,
       role: json['role'] as String? ?? 'STAFF',
@@ -121,6 +128,7 @@ class UserModel {
         'display_name': displayName,
         'email': email,
         'email_verified': emailVerified,
+        'two_factor_enabled': twoFactorEnabled,
         'avatar_url': avatarUrl,
         'provider': provider,
         'role': role,

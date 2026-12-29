@@ -8,6 +8,7 @@ import '../../../core/widgets/custom_text_field.dart';
 import '../../../shared/extensions/context_extensions.dart';
 import '../../../shared/extensions/format_extensions.dart';
 import '../../../shared/widgets/lg/lg_widgets.dart';
+import '../../auth/models/user_session_model.dart';
 import '../../auth/viewmodels/auth_viewmodel.dart';
 
 class ProfileView extends StatefulWidget {
@@ -24,6 +25,7 @@ class _ProfileViewState extends State<ProfileView> {
   final _displayNameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _otpCtrl = TextEditingController();
+  final _twoFactorOtpCtrl = TextEditingController();
   final _oldPwdCtrl = TextEditingController();
   final _newPwdCtrl = TextEditingController();
   final _confirmPwdCtrl = TextEditingController();
@@ -32,7 +34,18 @@ class _ProfileViewState extends State<ProfileView> {
   bool _isUpdatingProfile = false;
   bool _isSendingCode = false;
   bool _isVerifyingCode = false;
+  bool _isSendingTwoFactorCode = false;
+  bool _isConfirmingTwoFactor = false;
+  bool _twoFactorCodeSent = false;
+  int _twoFactorCountdown = 0;
+  Timer? _twoFactorTimer;
   bool _codeSent = false;
+
+  List<UserSessionModel> _sessions = [];
+  bool _isLoadingSessions = false;
+  String? _sessionsError;
+  String? _revokingSessionId;
+  bool _isRevokingOthers = false;
   int _countdown = 0;
   Timer? _countdownTimer;
 
@@ -48,16 +61,88 @@ class _ProfileViewState extends State<ProfileView> {
     Future.microtask(() {
       if (!mounted) return;
       context.read<AuthViewModel>().fetchCurrentUser();
+      _loadSessions();
     });
+  }
+
+  Future<void> _loadSessions() async {
+    setState(() {
+      _isLoadingSessions = true;
+      _sessionsError = null;
+    });
+    try {
+      final list = await context.read<AuthViewModel>().getSessions();
+      if (!mounted) return;
+      setState(() => _sessions = list);
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _sessionsError = e
+            .toString()
+            .replaceFirst('Exception: ', ''),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingSessions = false);
+      }
+    }
+  }
+
+  Future<void> _handleRevokeSession(String sessionId) async {
+    setState(() => _revokingSessionId = sessionId);
+    final err = await context.read<AuthViewModel>().revokeSession(sessionId);
+    if (!mounted) return;
+    setState(() => _revokingSessionId = null);
+    if (err != null) {
+      context.showSnack(err, isError: true);
+      return;
+    }
+    setState(
+      () => _sessions =
+          _sessions.where((item) => item.sessionId != sessionId).toList(),
+    );
+    context.showSnack('Đã đăng xuất thiết bị đã chọn.');
+  }
+
+  Future<void> _handleRevokeOtherSessions() async {
+    setState(() => _isRevokingOthers = true);
+    final (count, err) =
+        await context.read<AuthViewModel>().revokeOtherSessions();
+    if (!mounted) return;
+    setState(() => _isRevokingOthers = false);
+    if (err != null) {
+      context.showSnack(err, isError: true);
+      return;
+    }
+    setState(
+      () => _sessions = _sessions.where((item) => item.isCurrent).toList(),
+    );
+    context.showSnack(
+      (count ?? 0) > 0
+          ? 'Đã đăng xuất $count thiết bị khác.'
+          : 'Không có thiết bị nào khác đang đăng nhập.',
+    );
+  }
+
+  String _formatSessionTime(DateTime? dt) {
+    if (dt == null) return 'Không xác định';
+    final local = dt.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    final dd = local.day.toString().padLeft(2, '0');
+    final mo = local.month.toString().padLeft(2, '0');
+    return '$hh:$mm $dd/$mo/${local.year}';
   }
 
   @override
   void dispose() {
     _countdownTimer?.cancel();
+    _twoFactorTimer?.cancel();
     _usernameCtrl.dispose();
     _displayNameCtrl.dispose();
     _emailCtrl.dispose();
     _otpCtrl.dispose();
+    _twoFactorOtpCtrl.dispose();
     _oldPwdCtrl.dispose();
     _newPwdCtrl.dispose();
     _confirmPwdCtrl.dispose();
@@ -160,6 +245,97 @@ class _ProfileViewState extends State<ProfileView> {
       _otpCtrl.clear();
     });
     context.showSnack('Xác thực email thành công!');
+  }
+
+  void _startTwoFactorCountdown() {
+    _twoFactorTimer?.cancel();
+    setState(() => _twoFactorCountdown = 60);
+    _twoFactorTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_twoFactorCountdown <= 1) {
+        timer.cancel();
+        setState(() => _twoFactorCountdown = 0);
+      } else {
+        setState(() => _twoFactorCountdown -= 1);
+      }
+    });
+  }
+
+  Future<void> _handleSendTwoFactorCode() async {
+    final authVm = context.read<AuthViewModel>();
+    final user = authVm.currentUser;
+    if (user?.isOAuth ?? false) {
+      context.showSnack(
+        'Chỉ tài khoản đăng nhập hệ thống mới hỗ trợ xác thực 2 yếu tố qua email',
+      );
+      return;
+    }
+
+    final isDisabling = user?.twoFactorEnabled ?? false;
+    if (!isDisabling && !(user?.emailVerified ?? false)) {
+      context.showSnack(
+        'Vui lòng xác thực email trước khi bật xác thực 2 yếu tố',
+        isError: true,
+      );
+      return;
+    }
+
+    setState(() => _isSendingTwoFactorCode = true);
+    final err = isDisabling
+        ? await authVm.sendDisableTwoFactorCode()
+        : await authVm.sendEnableTwoFactorCode();
+    if (!mounted) return;
+    setState(() => _isSendingTwoFactorCode = false);
+    if (err != null) {
+      context.showSnack(err, isError: true);
+      return;
+    }
+    setState(() => _twoFactorCodeSent = true);
+    _startTwoFactorCountdown();
+    context.showSnack(
+      isDisabling
+          ? 'Mã xác nhận tắt 2FA đã được gửi tới email của bạn!'
+          : 'Mã xác nhận bật 2FA đã được gửi tới email của bạn!',
+    );
+  }
+
+  Future<void> _handleConfirmTwoFactor() async {
+    final authVm = context.read<AuthViewModel>();
+    final isDisabling = authVm.currentUser?.twoFactorEnabled ?? false;
+    final code = _twoFactorOtpCtrl.text.trim();
+    if (code.isEmpty) {
+      context.showSnack(
+        isDisabling
+            ? 'Vui lòng nhập mã xác nhận tắt 2FA'
+            : 'Vui lòng nhập mã xác nhận bật 2FA',
+        isError: true,
+      );
+      return;
+    }
+    setState(() => _isConfirmingTwoFactor = true);
+    final err = isDisabling
+        ? await authVm.confirmDisableTwoFactor(code)
+        : await authVm.confirmEnableTwoFactor(code);
+    if (!mounted) return;
+    setState(() => _isConfirmingTwoFactor = false);
+    if (err != null) {
+      context.showSnack(err, isError: true);
+      return;
+    }
+    _twoFactorTimer?.cancel();
+    setState(() {
+      _twoFactorCodeSent = false;
+      _twoFactorCountdown = 0;
+      _twoFactorOtpCtrl.clear();
+    });
+    context.showSnack(
+      isDisabling
+          ? 'Đã tắt xác thực 2 yếu tố.'
+          : 'Đã bật xác thực 2 yếu tố qua email!',
+    );
   }
 
   Future<void> _handleChangePassword() async {
@@ -321,6 +497,11 @@ class _ProfileViewState extends State<ProfileView> {
                                 tone: user.emailVerified
                                     ? LgTone.success
                                     : LgTone.danger,
+                              ),
+                            if (user?.twoFactorEnabled ?? false)
+                              const LgBadge(
+                                label: '2FA',
+                                tone: LgTone.success,
                               ),
                             Row(
                               mainAxisSize: MainAxisSize.min,
@@ -599,6 +780,393 @@ class _ProfileViewState extends State<ProfileView> {
                   ],
                 );
               },
+            ),
+            const SizedBox(height: 16),
+
+            // Two-factor authentication card
+            LgCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const LgCardHeader(
+                    title: 'Xác thực 2 yếu tố (2FA)',
+                    caption:
+                        'Yêu cầu mã OTP gửi qua email mỗi khi đăng nhập',
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: lg.canvasSubtle,
+                      borderRadius: LgRadius.controlAll,
+                      border: Border.all(color: lg.hairline),
+                    ),
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Trạng thái bảo vệ 2FA',
+                                style: LgText.callout(lg),
+                              ),
+                              LgBadge(
+                                label: (user?.twoFactorEnabled ?? false)
+                                    ? 'Đang bật'
+                                    : 'Đang tắt',
+                                tone: (user?.twoFactorEnabled ?? false)
+                                    ? LgTone.success
+                                    : LgTone.neutral,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Divider(height: 1, color: lg.hairline),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Row(
+                            children: [
+                              Text(
+                                'Email nhận mã OTP',
+                                style: LgText.callout(lg),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  (user?.email != null &&
+                                          user!.email!.isNotEmpty)
+                                      ? user.email!
+                                      : 'Chưa thiết lập',
+                                  textAlign: TextAlign.right,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: LgText.callout(
+                                    lg,
+                                    color: lg.ink,
+                                    weight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  if (isOAuth)
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: lg.canvasSubtle,
+                        borderRadius: LgRadius.controlAll,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.info_outline_rounded,
+                              size: 18, color: lg.accentStrong),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Chức năng xác thực 2 yếu tố qua email chỉ áp dụng cho tài khoản đăng nhập hệ thống (INTERNAL).',
+                              style: LgText.callout(lg),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 560),
+                              child: Text(
+                                (user?.twoFactorEnabled ?? false)
+                                    ? 'Mỗi lần đăng nhập, hệ thống sẽ gửi mã OTP 6 chữ số tới email đã xác thực. Để tắt 2FA, vui lòng xác nhận bằng mã gửi qua email.'
+                                    : (user?.emailVerified ?? false)
+                                        ? 'Để bật 2FA, vui lòng nhận và nhập mã xác nhận 6 chữ số được gửi tới email đã xác thực của bạn.'
+                                        : 'Vui lòng xác thực địa chỉ email ở mục phía trên trước khi bật xác thực 2 yếu tố.',
+                                style: LgText.callout(lg),
+                              ),
+                            ),
+                            LgButton(
+                              label: _isSendingTwoFactorCode
+                                  ? 'Đang gửi mã…'
+                                  : _twoFactorCountdown > 0
+                                      ? 'Gửi lại sau (${_twoFactorCountdown}s)'
+                                      : (user?.twoFactorEnabled ?? false)
+                                          ? 'Gửi mã xác nhận tắt 2FA'
+                                          : 'Gửi mã xác nhận bật 2FA',
+                              icon: Icons.send_outlined,
+                              variant: (user?.twoFactorEnabled ?? false)
+                                  ? LgButtonVariant.secondary
+                                  : LgButtonVariant.primary,
+                              loading: _isSendingTwoFactorCode,
+                              onPressed: (_isSendingTwoFactorCode ||
+                                      _twoFactorCountdown > 0 ||
+                                      (!(user?.twoFactorEnabled ?? false) &&
+                                          !(user?.emailVerified ?? false)))
+                                  ? null
+                                  : _handleSendTwoFactorCode,
+                            ),
+                          ],
+                        ),
+                        if (_twoFactorCodeSent) ...[
+                          const SizedBox(height: 14),
+                          Divider(height: 1, color: lg.hairline),
+                          const SizedBox(height: 14),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 420),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                CustomTextField(
+                                  controller: _twoFactorOtpCtrl,
+                                  label: 'Mã xác nhận 6 chữ số',
+                                  hint: 'VD: 123456…',
+                                  prefixIcon: Icons.key_outlined,
+                                  keyboardType: TextInputType.number,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  (user?.twoFactorEnabled ?? false)
+                                      ? 'Mã xác nhận tắt 2FA có hiệu lực trong vòng 5 phút.'
+                                      : 'Mã xác nhận bật 2FA có hiệu lực trong vòng 5 phút.',
+                                  style: LgText.caption(lg),
+                                ),
+                                const SizedBox(height: 10),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: LgButton(
+                                    label: _isConfirmingTwoFactor
+                                        ? 'Đang xác nhận…'
+                                        : (user?.twoFactorEnabled ?? false)
+                                            ? 'Xác nhận tắt 2FA'
+                                            : 'Xác nhận bật 2FA',
+                                    icon: Icons.verified_user_outlined,
+                                    variant: (user?.twoFactorEnabled ?? false)
+                                        ? LgButtonVariant.secondary
+                                        : LgButtonVariant.primary,
+                                    loading: _isConfirmingTwoFactor,
+                                    onPressed: _isConfirmingTwoFactor
+                                        ? null
+                                        : _handleConfirmTwoFactor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Active sessions card
+            LgCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      const LgCardHeader(
+                        title: 'Quản lý phiên đăng nhập',
+                        caption:
+                            'Theo dõi các thiết bị đang đăng nhập và thu hồi phiên khi cần',
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          LgButton(
+                            label: 'Làm mới',
+                            icon: Icons.refresh_rounded,
+                            variant: LgButtonVariant.secondary,
+                            loading: _isLoadingSessions,
+                            onPressed:
+                                (_isLoadingSessions || _isRevokingOthers)
+                                    ? null
+                                    : _loadSessions,
+                          ),
+                          LgButton(
+                            label: 'Đăng xuất thiết bị khác',
+                            icon: Icons.logout_rounded,
+                            variant: LgButtonVariant.secondary,
+                            loading: _isRevokingOthers,
+                            onPressed: (_isRevokingOthers ||
+                                    _isLoadingSessions ||
+                                    _sessions.every((s) => s.isCurrent))
+                                ? null
+                                : _handleRevokeOtherSessions,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  if (_sessionsError != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: lg.danger.withValues(alpha: 0.12),
+                        borderRadius: LgRadius.controlAll,
+                      ),
+                      child: Text(
+                        _sessionsError!,
+                        style: LgText.callout(
+                          lg,
+                          color: lg.dangerText,
+                          weight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_isLoadingSessions && _sessions.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: lg.canvasSubtle,
+                        borderRadius: LgRadius.controlAll,
+                        border: Border.all(color: lg.hairline),
+                      ),
+                      child: Text(
+                        'Đang tải danh sách phiên đăng nhập…',
+                        textAlign: TextAlign.center,
+                        style: LgText.callout(lg),
+                      ),
+                    )
+                  else if (_sessions.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: lg.canvasSubtle,
+                        borderRadius: LgRadius.controlAll,
+                        border: Border.all(color: lg.hairline),
+                      ),
+                      child: Text(
+                        'Không tìm thấy phiên đăng nhập nào đang hoạt động.',
+                        textAlign: TextAlign.center,
+                        style: LgText.callout(lg),
+                      ),
+                    )
+                  else
+                    Container(
+                      decoration: BoxDecoration(
+                        color: lg.canvasSubtle,
+                        borderRadius: LgRadius.controlAll,
+                        border: Border.all(color: lg.hairline),
+                      ),
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < _sessions.length; i++) ...[
+                            if (i > 0) Divider(height: 1, color: lg.hairline),
+                            Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Container(
+                                    width: 36,
+                                    height: 36,
+                                    decoration: BoxDecoration(
+                                      color: lg.canvas,
+                                      borderRadius: LgRadius.controlAll,
+                                      border: Border.all(color: lg.hairline),
+                                    ),
+                                    child: Icon(
+                                      Icons.devices_outlined,
+                                      size: 18,
+                                      color: lg.ink2,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 4,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            Text(
+                                              _sessions[i].deviceName,
+                                              style: LgText.headline(lg),
+                                            ),
+                                            if (_sessions[i].isCurrent)
+                                              const LgBadge(
+                                                label: 'Phiên hiện tại',
+                                                tone: LgTone.success,
+                                              ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Wrap(
+                                          spacing: 12,
+                                          runSpacing: 2,
+                                          children: [
+                                            Text(
+                                              'IP: ${_sessions[i].ipAddress}',
+                                              style: LgText.caption(lg),
+                                            ),
+                                            Text(
+                                              'Đăng nhập: ${_formatSessionTime(_sessions[i].createdAt)}',
+                                              style: LgText.caption(lg),
+                                            ),
+                                            Text(
+                                              'Hoạt động: ${_formatSessionTime(_sessions[i].lastActiveAt)}',
+                                              style: LgText.caption(lg),
+                                            ),
+                                            Text(
+                                              'Hết hạn: ${_formatSessionTime(_sessions[i].expiresAt)}',
+                                              style: LgText.caption(lg),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (!_sessions[i].isCurrent) ...[
+                                    const SizedBox(width: 12),
+                                    LgButton(
+                                      label: 'Đăng xuất',
+                                      icon: Icons.logout_rounded,
+                                      variant: LgButtonVariant.secondary,
+                                      loading: _revokingSessionId ==
+                                          _sessions[i].sessionId,
+                                      onPressed: (_revokingSessionId != null ||
+                                              _isRevokingOthers)
+                                          ? null
+                                          : () => _handleRevokeSession(
+                                                _sessions[i].sessionId,
+                                              ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
             const SizedBox(height: 16),
 

@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { UICard, UICardHeader } from "@/components/lg";
 import { useAuth } from "../context/AuthContext";
 import { AuthApi } from "../api/AuthApi";
-import type { UserProfile } from "../types/AuthType";
+import type { UserProfile, UserSession } from "../types/AuthType";
 import {
   Avatar,
   Badge,
@@ -34,6 +34,17 @@ function ProfileForms({ user, updateUser, onShowToast }: ProfileFormsProps) {
   const [isVerifyingCode, setIsVerifyingCode] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [codeSent, setCodeSent] = useState(false);
+  const [twoFactorOtpCode, setTwoFactorOtpCode] = useState("");
+  const [twoFactorCodeSent, setTwoFactorCodeSent] = useState(false);
+  const [twoFactorCountdown, setTwoFactorCountdown] = useState(0);
+  const [isSendingTwoFactorCode, setIsSendingTwoFactorCode] = useState(false);
+  const [isConfirmingTwoFactor, setIsConfirmingTwoFactor] = useState(false);
+
+  const [sessions, setSessions] = useState<UserSession[]>([]);
+  const [isLoadingSessions, setIsLoadingSessions] = useState(false);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
+  const [isRevokingOthers, setIsRevokingOthers] = useState(false);
 
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -51,6 +62,119 @@ function ProfileForms({ user, updateUser, onShowToast }: ProfileFormsProps) {
     }, 1000);
     return () => clearInterval(timer);
   }, [countdown]);
+
+  useEffect(() => {
+    if (twoFactorCountdown <= 0) return;
+    const timer = setInterval(() => {
+      setTwoFactorCountdown((prev) => prev - 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [twoFactorCountdown]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadSessions = async () => {
+      try {
+        setIsLoadingSessions(true);
+        setSessionsError(null);
+        const res = await AuthApi.getSessions();
+        if (!cancelled) {
+          setSessions(res.data || []);
+        }
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setSessionsError(
+            err instanceof Error
+              ? err.message
+              : "Không thể tải danh sách phiên đăng nhập"
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingSessions(false);
+        }
+      }
+    };
+    void loadSessions();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleRefreshSessions = async () => {
+    try {
+      setIsLoadingSessions(true);
+      setSessionsError(null);
+      const res = await AuthApi.getSessions();
+      setSessions(res.data || []);
+    } catch (err: unknown) {
+      setSessionsError(
+        err instanceof Error
+          ? err.message
+          : "Không thể tải danh sách phiên đăng nhập"
+      );
+    } finally {
+      setIsLoadingSessions(false);
+    }
+  };
+
+  const handleRevokeSession = async (sessionId: string) => {
+    try {
+      setRevokingSessionId(sessionId);
+      await AuthApi.revokeSession(sessionId);
+      setSessions((prev) => prev.filter((item) => item.session_id !== sessionId));
+      onShowToast("Đã đăng xuất thiết bị đã chọn.");
+    } catch (err: unknown) {
+      onShowToast(
+        err instanceof Error
+          ? err.message
+          : "Không thể thu hồi phiên đăng nhập",
+        "error"
+      );
+    } finally {
+      setRevokingSessionId(null);
+    }
+  };
+
+  const handleRevokeOtherSessions = async () => {
+    try {
+      setIsRevokingOthers(true);
+      const res = await AuthApi.revokeOtherSessions();
+      const count = res.data?.revoked_count ?? 0;
+      setSessions((prev) => prev.filter((item) => item.current));
+      onShowToast(
+        count > 0
+          ? `Đã đăng xuất ${count} thiết bị khác.`
+          : "Không có thiết bị nào khác đang đăng nhập."
+      );
+    } catch (err: unknown) {
+      onShowToast(
+        err instanceof Error
+          ? err.message
+          : "Không thể đăng xuất các thiết bị khác",
+        "error"
+      );
+    } finally {
+      setIsRevokingOthers(false);
+    }
+  };
+
+  const formatSessionTime = (isoString?: string) => {
+    if (!isoString) return "Không xác định";
+    try {
+      return new Date(isoString).toLocaleString("vi-VN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+      });
+    } catch {
+      return isoString;
+    }
+  };
+
+  const otherSessionsCount = sessions.filter((s) => !s.current).length;
 
   const isOAuth = user?.provider && user.provider !== "INTERNAL";
 
@@ -137,6 +261,97 @@ function ProfileForms({ user, updateUser, onShowToast }: ProfileFormsProps) {
       );
     } finally {
       setIsVerifyingCode(false);
+    }
+  };
+
+  const handleSendTwoFactorCode = async () => {
+    if (isOAuth) {
+      onShowToast(
+        "Chỉ tài khoản đăng nhập hệ thống mới hỗ trợ xác thực 2 yếu tố qua email",
+        "info"
+      );
+      return;
+    }
+
+    const isDisabling = Boolean(user?.two_factor_enabled);
+    if (!isDisabling && !user?.email_verified) {
+      onShowToast(
+        "Vui lòng xác thực email trước khi bật xác thực 2 yếu tố",
+        "error"
+      );
+      return;
+    }
+
+    try {
+      setIsSendingTwoFactorCode(true);
+      if (isDisabling) {
+        await AuthApi.sendDisableTwoFactorCode();
+      } else {
+        await AuthApi.sendEnableTwoFactorCode();
+      }
+      setTwoFactorCodeSent(true);
+      setTwoFactorCountdown(60);
+      onShowToast(
+        isDisabling
+          ? "Mã xác nhận tắt 2FA đã được gửi tới email của bạn!"
+          : "Mã xác nhận bật 2FA đã được gửi tới email của bạn!"
+      );
+    } catch (err: unknown) {
+      onShowToast(
+        err instanceof Error
+          ? err.message
+          : isDisabling
+          ? "Không thể gửi mã xác nhận tắt 2FA"
+          : "Không thể gửi mã xác nhận bật 2FA",
+        "error"
+      );
+    } finally {
+      setIsSendingTwoFactorCode(false);
+    }
+  };
+
+  const handleConfirmTwoFactor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const isDisabling = Boolean(user?.two_factor_enabled);
+    if (!twoFactorOtpCode.trim()) {
+      onShowToast(
+        isDisabling
+          ? "Vui lòng nhập mã xác nhận tắt 2FA"
+          : "Vui lòng nhập mã xác nhận bật 2FA",
+        "error"
+      );
+      return;
+    }
+
+    try {
+      setIsConfirmingTwoFactor(true);
+      const res = isDisabling
+        ? await AuthApi.confirmDisableTwoFactor({
+            code: twoFactorOtpCode.trim(),
+          })
+        : await AuthApi.confirmEnableTwoFactor({
+            code: twoFactorOtpCode.trim(),
+          });
+      if (res.data) {
+        updateUser(res.data);
+        setTwoFactorCodeSent(false);
+        setTwoFactorOtpCode("");
+        setTwoFactorCountdown(0);
+        onShowToast(
+          isDisabling
+            ? "Đã tắt xác thực 2 yếu tố."
+            : "Đã bật xác thực 2 yếu tố qua email!"
+        );
+      }
+    } catch (err: unknown) {
+      onShowToast(
+        err instanceof Error
+          ? err.message
+          : "Mã xác nhận không hợp lệ hoặc đã hết hạn",
+        "error"
+      );
+    } finally {
+      setIsConfirmingTwoFactor(false);
     }
   };
 
@@ -334,7 +549,233 @@ function ProfileForms({ user, updateUser, onShowToast }: ProfileFormsProps) {
         </UICard>
       </div>
 
-      {/* Section 3: Password & Security */}
+      {/* Section 3: Two-Factor Authentication */}
+      <UICard>
+        <UICardHeader
+          title="Xác thực 2 yếu tố (2FA)"
+          caption="Yêu cầu mã OTP gửi qua email mỗi khi đăng nhập"
+        />
+
+        <div className="space-y-4">
+          <div className="divide-y divide-hairline rounded-ui-control bg-canvas-subtle px-4">
+            <div className="flex items-center justify-between gap-2 py-2.5 text-ui-callout">
+              <span className="text-ink-2">Trạng thái bảo vệ 2FA</span>
+              {user?.two_factor_enabled ? (
+                <Badge tone="success">Đang bật</Badge>
+              ) : (
+                <Badge tone="neutral">Đang tắt</Badge>
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-2 py-2.5 text-ui-callout">
+              <span className="shrink-0 text-ink-2">Email nhận mã OTP</span>
+              <span className="text-right font-medium text-ink overflow-wrap-anywhere">
+                {user?.email || "Chưa thiết lập"}
+              </span>
+            </div>
+          </div>
+
+          {isOAuth ? (
+            <div className="flex items-start gap-2.5 rounded-ui-control bg-canvas-subtle p-4 text-ui-callout text-ink-2">
+              <Icon
+                name="info"
+                size={18}
+                className="mt-0.5 shrink-0 text-accent-strong"
+              />
+              <span>
+                Chức năng xác thực 2 yếu tố qua email chỉ áp dụng cho tài khoản đăng nhập hệ thống (INTERNAL).
+              </span>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-ui-callout leading-relaxed text-ink-2">
+                  {user?.two_factor_enabled
+                    ? "Mỗi lần đăng nhập, hệ thống sẽ gửi mã OTP 6 chữ số tới email đã xác thực. Để tắt 2FA, vui lòng xác nhận bằng mã gửi qua email."
+                    : user?.email_verified
+                    ? "Để bật 2FA, vui lòng nhận và nhập mã xác nhận 6 chữ số được gửi tới email đã xác thực của bạn."
+                    : "Vui lòng xác thực địa chỉ email ở mục phía trên trước khi bật xác thực 2 yếu tố."}
+                </p>
+                <Button
+                  type="button"
+                  variant={user?.two_factor_enabled ? "outlined" : "filled"}
+                  icon="send"
+                  loading={isSendingTwoFactorCode}
+                  disabled={
+                    isSendingTwoFactorCode ||
+                    twoFactorCountdown > 0 ||
+                    (!user?.two_factor_enabled && !user?.email_verified)
+                  }
+                  onClick={handleSendTwoFactorCode}
+                  className="shrink-0"
+                >
+                  {isSendingTwoFactorCode
+                    ? "Đang gửi mã…"
+                    : twoFactorCountdown > 0
+                    ? `Gửi lại sau (${twoFactorCountdown}s)`
+                    : user?.two_factor_enabled
+                    ? "Gửi mã xác nhận tắt 2FA"
+                    : "Gửi mã xác nhận bật 2FA"}
+                </Button>
+              </div>
+
+              {twoFactorCodeSent && (
+                <form
+                  onSubmit={handleConfirmTwoFactor}
+                  className="max-w-md space-y-3 border-t border-hairline pt-3"
+                >
+                  <TextField
+                    label="Mã xác nhận 6 chữ số"
+                    inputMode="numeric"
+                    spellCheck={false}
+                    value={twoFactorOtpCode}
+                    onChange={(e) => setTwoFactorOtpCode(e.target.value)}
+                    placeholder="VD: 123456…"
+                    maxLength={10}
+                    supportingText={
+                      user?.two_factor_enabled
+                        ? "Mã xác nhận tắt 2FA có hiệu lực trong vòng 5 phút."
+                        : "Mã xác nhận bật 2FA có hiệu lực trong vòng 5 phút."
+                    }
+                    icon="key"
+                  />
+                  <div className="flex justify-end">
+                    <Button
+                      type="submit"
+                      variant={user?.two_factor_enabled ? "outlined" : "filled"}
+                      icon="verified_user"
+                      loading={isConfirmingTwoFactor}
+                      disabled={
+                        isConfirmingTwoFactor || !twoFactorOtpCode.trim()
+                      }
+                    >
+                      {isConfirmingTwoFactor
+                        ? "Đang xác nhận…"
+                        : user?.two_factor_enabled
+                        ? "Xác nhận tắt 2FA"
+                        : "Xác nhận bật 2FA"}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
+      </UICard>
+
+      {/* Section 4: Active Sessions */}
+      <UICard>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <UICardHeader
+            title="Quản lý phiên đăng nhập"
+            caption="Theo dõi các thiết bị đang đăng nhập và thu hồi phiên khi cần"
+          />
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outlined"
+              size="sm"
+              icon="refresh"
+              loading={isLoadingSessions}
+              disabled={isLoadingSessions || isRevokingOthers}
+              onClick={handleRefreshSessions}
+            >
+              Làm mới
+            </Button>
+            <Button
+              type="button"
+              variant="outlined"
+              size="sm"
+              icon="logout"
+              loading={isRevokingOthers}
+              disabled={
+                isRevokingOthers ||
+                isLoadingSessions ||
+                otherSessionsCount === 0
+              }
+              onClick={handleRevokeOtherSessions}
+            >
+              Đăng xuất các thiết bị khác
+            </Button>
+          </div>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          {sessionsError && (
+            <div
+              role="alert"
+              className="rounded-ui-control bg-danger/[0.12] p-3 text-ui-callout font-medium text-danger-text"
+            >
+              {sessionsError}
+            </div>
+          )}
+
+          {isLoadingSessions && sessions.length === 0 ? (
+            <div className="rounded-ui-control bg-canvas-subtle p-4 text-center text-ui-callout text-ink-2">
+              Đang tải danh sách phiên đăng nhập…
+            </div>
+          ) : sessions.length === 0 ? (
+            <div className="rounded-ui-control bg-canvas-subtle p-4 text-center text-ui-callout text-ink-2">
+              Không tìm thấy phiên đăng nhập nào đang hoạt động.
+            </div>
+          ) : (
+            <div className="divide-y divide-hairline rounded-ui-control border border-hairline bg-canvas-subtle">
+              {sessions.map((session) => (
+                <div
+                  key={session.session_id}
+                  className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex min-w-0 items-start gap-3">
+                    <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-ui-control border border-hairline bg-canvas text-ink-2">
+                      <Icon name="devices" size={18} />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-ui-headline text-ink">
+                          {session.device_name || "Thiết bị không xác định"}
+                        </span>
+                        {session.current && (
+                          <Badge tone="success">Phiên hiện tại</Badge>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui-caption text-ink-2 tabular-nums">
+                        <span>IP: {session.ip_address || "Không xác định"}</span>
+                        <span>
+                          Đăng nhập: {formatSessionTime(session.created_at)}
+                        </span>
+                        <span>
+                          Hoạt động: {formatSessionTime(session.last_active_at)}
+                        </span>
+                        <span>
+                          Hết hạn: {formatSessionTime(session.expires_at)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {!session.current && (
+                    <Button
+                      type="button"
+                      variant="outlined"
+                      size="sm"
+                      icon="logout"
+                      loading={revokingSessionId === session.session_id}
+                      disabled={
+                        revokingSessionId !== null || isRevokingOthers
+                      }
+                      onClick={() => handleRevokeSession(session.session_id)}
+                      className="shrink-0"
+                    >
+                      Đăng xuất
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </UICard>
+
+      {/* Section 5: Password & Security */}
       <UICard>
         <UICardHeader
           title="Bảo mật & Mật khẩu"
@@ -541,6 +982,7 @@ export function ProfileView({ onBack, onShowToast }: ProfileViewProps) {
                 ) : (
                   <Badge tone="danger">Chưa xác thực</Badge>
                 ))}
+              {user?.two_factor_enabled && <Badge tone="success">2FA</Badge>}
               <span className="inline-flex items-center gap-1.5 tabular-nums">
                 <Icon
                   name="calendar_today"

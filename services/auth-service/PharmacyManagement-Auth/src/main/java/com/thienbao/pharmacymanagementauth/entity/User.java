@@ -74,6 +74,10 @@ public class User implements UserDetails {
 	@Builder.Default
 	Boolean emailVerified = false;
 
+	@Column(name = "two_factor_enabled", nullable = false, columnDefinition = "boolean not null default false")
+	@Builder.Default
+	Boolean twoFactorEnabled = false;
+
 	@Enumerated(value = EnumType.STRING)
 	@Column(name = "role", nullable = false)
 	Role role;
@@ -102,6 +106,9 @@ public class User implements UserDetails {
 		}
 		if (emailVerified == null) {
 			emailVerified = false;
+		}
+		if (twoFactorEnabled == null) {
+			twoFactorEnabled = false;
 		}
 		if (displayName == null) {
 			displayName = username;

@@ -15,8 +15,12 @@ public final class JwtConstant {
 
 	public static final String CLAIM_TYPE = "type";
 
+	public static final String CLAIM_SESSION_ID = "sid";
+
 	public static final String TYPE_ACCESS = "access";
 
 	public static final String TYPE_REFRESH = "refresh";
+
+	public static final String TYPE_TWO_FACTOR = "2fa_challenge";
 
 }

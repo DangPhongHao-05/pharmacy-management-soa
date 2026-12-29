@@ -34,6 +34,7 @@ public class JwtService {
 
 	JwtDecoder accessTokenDecoder;
 	JwtDecoder refreshTokenDecoder;
+	JwtDecoder twoFactorTokenDecoder;
 
 	JwtConstant jwtConstant;
 
@@ -42,10 +43,19 @@ public class JwtService {
 			String username,
 			String role
 	) {
+		return generateAccessToken(userId, username, role, null);
+	}
+
+	public String generateAccessToken(
+			Long userId,
+			String username,
+			String role,
+			String sessionId
+	) {
 		JWSHeader jwsHeader = new JWSHeader(JWSAlgorithm.HS512);
 
 		@SuppressWarnings(value = {WarningConstant.SPELL_CHECKING_INSPECTION})
-		JWTClaimsSet jwtClaimsSet = new JWTClaimsSet.Builder()
+		JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder()
 				.subject(String.valueOf(userId))
 				.issuer("thienbao")
 				.issueTime(
@@ -61,10 +71,13 @@ public class JwtService {
 				.jwtID(UUID.randomUUID().toString())
 				.claim(JwtConstant.CLAIM_USERNAME, username)
 				.claim(JwtConstant.CLAIM_ROLE, role)
-				.claim(JwtConstant.CLAIM_TYPE, JwtConstant.TYPE_ACCESS)
-				.build();
+				.claim(JwtConstant.CLAIM_TYPE, JwtConstant.TYPE_ACCESS);
 
-		return signToken(jwsHeader, jwtClaimsSet);
+		if (sessionId != null && !sessionId.isBlank()) {
+			builder.claim(JwtConstant.CLAIM_SESSION_ID, sessionId);
+		}
+
+		return signToken(jwsHeader, builder.build());
 	}
 
 	public String generateRefreshToken(
@@ -72,10 +85,19 @@ public class JwtService {
 			String username,
 			String role
 	) {
+		return generateRefreshToken(userId, username, role, null);
+	}
+
+	public String generateRefreshToken(
+			Long userId,
+			String username,
+			String role,
+			String sessionId
+	) {
 		JWSHeader jwsHeader = new JWSHeader(JWSAlgorithm.HS512);
 
 		@SuppressWarnings(value = {WarningConstant.SPELL_CHECKING_INSPECTION})
-		JWTClaimsSet jwtClaimsSet = new JWTClaimsSet.Builder()
+		JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder()
 				.subject(String.valueOf(userId))
 				.issuer("thienbao")
 				.issueTime(
@@ -91,7 +113,39 @@ public class JwtService {
 				.jwtID(UUID.randomUUID().toString())
 				.claim(JwtConstant.CLAIM_USERNAME, username)
 				.claim(JwtConstant.CLAIM_ROLE, role)
-				.claim(JwtConstant.CLAIM_TYPE, JwtConstant.TYPE_REFRESH)
+				.claim(JwtConstant.CLAIM_TYPE, JwtConstant.TYPE_REFRESH);
+
+		if (sessionId != null && !sessionId.isBlank()) {
+			builder.claim(JwtConstant.CLAIM_SESSION_ID, sessionId);
+		}
+
+		return signToken(jwsHeader, builder.build());
+	}
+
+	public String generateTwoFactorChallengeToken(
+			Long userId,
+			String username,
+			Long verificationId
+	) {
+		JWSHeader jwsHeader = new JWSHeader(JWSAlgorithm.HS512);
+
+		@SuppressWarnings(value = {WarningConstant.SPELL_CHECKING_INSPECTION})
+		JWTClaimsSet jwtClaimsSet = new JWTClaimsSet.Builder()
+				.subject(String.valueOf(userId))
+				.issuer("thienbao")
+				.issueTime(
+						new Date(
+								DateTimeUtils.currentTimestamp()
+						)
+				)
+				.expirationTime(
+						new Date(
+								DateTimeUtils.minutesInTimestamp(5)
+						)
+				)
+				.jwtID(String.valueOf(verificationId))
+				.claim(JwtConstant.CLAIM_USERNAME, username)
+				.claim(JwtConstant.CLAIM_TYPE, JwtConstant.TYPE_TWO_FACTOR)
 				.build();
 
 		return signToken(jwsHeader, jwtClaimsSet);
@@ -175,6 +229,12 @@ public class JwtService {
 		return refreshTokenDecoder.decode(rawRefreshToken);
 	}
 
+	// From Raw Two-Factor Challenge Token
+
+	public Jwt extractJwtFromTwoFactorToken(String rawToken) {
+		return twoFactorTokenDecoder.decode(rawToken);
+	}
+
 	public String extractJtiFromRefreshToken(String rawRefreshToken) {
 		Jwt jwt = extractJwtFromRefreshToken(rawRefreshToken);
 		return extractJtiFromJwt(jwt);
@@ -224,6 +284,11 @@ public class JwtService {
 
 	public String extractRoleFromJwt(Jwt jwt) {
 		return Objects.requireNonNull(jwt.getClaim("role")).toString();
+	}
+
+	public String extractSessionIdFromJwt(Jwt jwt) {
+		Object sid = jwt.getClaim(JwtConstant.CLAIM_SESSION_ID);
+		return sid != null ? sid.toString() : null;
 	}
 
 	public static String extractTypeFromJwt(Jwt jwt) {

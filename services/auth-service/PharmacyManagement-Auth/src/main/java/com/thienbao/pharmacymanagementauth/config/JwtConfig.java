@@ -3,6 +3,7 @@ package com.thienbao.pharmacymanagementauth.config;
 import com.thienbao.pharmacymanagementauth.constant.JwtConstant;
 import com.thienbao.pharmacymanagementauth.security.validator.AccessTokenValidator;
 import com.thienbao.pharmacymanagementauth.security.validator.RefreshTokenValidator;
+import com.thienbao.pharmacymanagementauth.security.validator.TwoFactorTokenValidator;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -25,6 +26,7 @@ public class JwtConfig {
 
 	AccessTokenValidator accessTokenValidator;
 	RefreshTokenValidator refreshTokenValidator;
+	TwoFactorTokenValidator twoFactorTokenValidator;
 
 	JwtConstant jwtConstant;
 
@@ -36,6 +38,11 @@ public class JwtConfig {
 	@Bean(name = "refreshTokenDecoder")
 	public JwtDecoder refreshTokenDecoder() {
 		return jwtDecoder(refreshTokenValidator);
+	}
+
+	@Bean(name = "twoFactorTokenDecoder")
+	public JwtDecoder twoFactorTokenDecoder() {
+		return jwtDecoder(twoFactorTokenValidator);
 	}
 
 	private JwtDecoder jwtDecoder(OAuth2TokenValidator<Jwt> oAuth2TokenValidator) {

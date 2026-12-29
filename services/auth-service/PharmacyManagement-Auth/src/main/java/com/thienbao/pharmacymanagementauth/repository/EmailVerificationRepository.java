@@ -15,4 +15,6 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
 
 	Optional<EmailVerification> findTopByUserIdAndEmailAndVerifiedFalseOrderByCreatedAtDesc(Long userId, String email);
 
+	Optional<EmailVerification> findByIdAndUserIdAndVerifiedFalse(Long id, Long userId);
+
 }

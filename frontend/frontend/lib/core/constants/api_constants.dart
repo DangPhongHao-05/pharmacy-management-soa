@@ -48,8 +48,21 @@ class ApiConstants {
   static const String sendEmailVerification =
       '/api/auth/email/send-verification';
   static const String verifyEmail = '/api/auth/email/verify';
+  static const String updateTwoFactor = '/api/auth/2fa';
+  static const String sendEnableTwoFactorCode =
+      '/api/auth/2fa/enable/send-code';
+  static const String confirmEnableTwoFactor = '/api/auth/2fa/enable/confirm';
+  static const String sendDisableTwoFactorCode =
+      '/api/auth/2fa/disable/send-code';
+  static const String confirmDisableTwoFactor = '/api/auth/2fa/disable/confirm';
+  static const String verifyTwoFactorSignIn = '/api/auth/2fa/verify-signin';
+  static const String resendTwoFactorSignIn = '/api/auth/2fa/resend-signin';
   static const String authInstance = '/api/auth/instance';
   static const String users = '/api/auth/users';
+  static const String sessions = '/api/auth/sessions';
+  static const String revokeOtherSessions = '/api/auth/sessions/others';
+  static String revokeSession(String sessionId) =>
+      '/api/auth/sessions/${Uri.encodeComponent(sessionId)}';
   static String lockUser(int id) => '/api/auth/users/$id/lock';
   static String unlockUser(int id) => '/api/auth/users/$id/unlock';
 

@@ -1,12 +1,12 @@
-import { useState, type SyntheticEvent } from "react";
+import { useState, useEffect, type SyntheticEvent } from "react";
 import { useNavigate, useLocation, Navigate } from "react-router";
 import { UICard } from "@/components/lg";
 import { useTheme } from "../../../hooks/useTheme";
 import { useAuth } from "../context/AuthContext";
+import { AuthApi } from "../api/AuthApi";
 import { tokenStorage } from "../../../utils/TokenStorage";
 import { HttpError } from "../../../services/http/HttpError";
-import { GoogleSignInButton } from "../components/GoogleSignInButton";
-import { Button, IconButton, Icon, TextField, Divider } from "../../../components/ui";
+import { Button, IconButton, Icon, TextField } from "../../../components/ui";
 
 interface LocationState {
   from?: {
@@ -57,8 +57,24 @@ function SignInPage() {
       : ""
   );
 
-  const { signin } = useAuth();
+  const [twoFactorChallengeToken, setTwoFactorChallengeToken] = useState<string | null>(null);
+  const [maskedEmail, setMaskedEmail] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [otpError, setOtpError] = useState("");
+  const [resendCountdown, setResendCountdown] = useState(0);
+  const [isResending, setIsResending] = useState(false);
+  const [resendMessage, setResendMessage] = useState("");
+
+  const { signin, verifyTwoFactorSignIn } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (resendCountdown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCountdown((prev) => prev - 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCountdown]);
 
   if (tokenStorage.hasTokens()) {
     return <Navigate to="/" replace />;
@@ -114,7 +130,16 @@ function SignInPage() {
     setLoading(true);
 
     try {
-      await signin({ username: username.trim(), password });
+      const result = await signin({ username: username.trim(), password });
+      if (result.requiresTwoFactor) {
+        setTwoFactorChallengeToken(result.challengeToken);
+        setMaskedEmail(result.maskedEmail || "");
+        setOtpCode("");
+        setOtpError("");
+        setResendCountdown(60);
+        setResendMessage("Mã xác thực 2 yếu tố đã được gửi tới email của bạn.");
+        return;
+      }
       setIsSuccess(true);
       navigate(from, { replace: true });
     } catch (err: unknown) {
@@ -129,6 +154,77 @@ function SignInPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleVerifyOtp = async (
+    e: SyntheticEvent<HTMLFormElement>
+  ): Promise<void> => {
+    e.preventDefault();
+    if (!twoFactorChallengeToken) return;
+    setGeneralError("");
+    setResendMessage("");
+
+    if (!otpCode.trim()) {
+      setOtpError("Vui lòng nhập mã xác thực OTP.");
+      return;
+    }
+
+    setOtpError("");
+    setLoading(true);
+    try {
+      await verifyTwoFactorSignIn(twoFactorChallengeToken, otpCode.trim());
+      setIsSuccess(true);
+      navigate(from, { replace: true });
+    } catch (err: unknown) {
+      setIsSuccess(false);
+      if (err instanceof HttpError || err instanceof Error) {
+        setGeneralError(err.message);
+      } else {
+        setGeneralError("Xác thực 2 yếu tố thất bại. Vui lòng thử lại.");
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async (): Promise<void> => {
+    if (!twoFactorChallengeToken || resendCountdown > 0 || isResending) return;
+    setGeneralError("");
+    setResendMessage("");
+    setIsResending(true);
+    try {
+      const response = await AuthApi.resendTwoFactorSignIn({
+        challenge_token: twoFactorChallengeToken,
+      });
+      if (response.data?.challenge_token) {
+        setTwoFactorChallengeToken(response.data.challenge_token);
+        if (response.data.masked_email) {
+          setMaskedEmail(response.data.masked_email);
+        }
+      }
+      setOtpCode("");
+      setOtpError("");
+      setResendCountdown(60);
+      setResendMessage("Đã gửi lại mã xác thực mới tới email của bạn.");
+    } catch (err: unknown) {
+      if (err instanceof HttpError || err instanceof Error) {
+        setGeneralError(err.message);
+      } else {
+        setGeneralError("Không thể gửi lại mã xác thực.");
+      }
+    } finally {
+      setIsResending(false);
+    }
+  };
+
+  const handleBackToSignIn = (): void => {
+    setTwoFactorChallengeToken(null);
+    setMaskedEmail("");
+    setOtpCode("");
+    setOtpError("");
+    setResendCountdown(0);
+    setResendMessage("");
+    setGeneralError("");
   };
 
   return (
@@ -204,30 +300,32 @@ function SignInPage() {
                   PharmacySOA
                 </span>
               </div>
-              <h1 className="text-ui-title-1 text-ink">Đăng nhập hệ thống</h1>
+              <h1 className="text-ui-title-1 text-ink">
+                {twoFactorChallengeToken
+                  ? "Xác thực 2 yếu tố"
+                  : "Đăng nhập hệ thống"}
+              </h1>
               <p className="mt-1 text-ui-callout text-ink-2">
-                Truy cập không gian quản lý nhà thuốc{" "}
-                <span className="font-medium text-ink" translate="no">
-                  PharmacySOA
-                </span>
+                {twoFactorChallengeToken ? (
+                  <>
+                    Nhập mã OTP 6 chữ số đã gửi tới{" "}
+                    <span className="font-medium text-ink">
+                      {maskedEmail || "email của bạn"}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    Truy cập không gian quản lý nhà thuốc{" "}
+                    <span className="font-medium text-ink" translate="no">
+                      PharmacySOA
+                    </span>
+                  </>
+                )}
               </p>
             </header>
 
             <div className="space-y-5">
-              <GoogleSignInButton
-                text="Đăng nhập với Google"
-                disabled={loading || isSuccess}
-              />
-
-              <div className="flex items-center gap-3">
-                <Divider className="flex-1" />
-                <span className="shrink-0 text-ui-subhead text-ink-2">
-                  hoặc dùng tài khoản
-                </span>
-                <Divider className="flex-1" />
-              </div>
-
-              {successMessage && !isSuccess && !generalError && (
+              {!twoFactorChallengeToken && successMessage && !isSuccess && !generalError && (
                 <div
                   role="status"
                   aria-live="polite"
@@ -240,6 +338,23 @@ function SignInPage() {
                   />
                   <span className="font-medium leading-snug">
                     {successMessage}
+                  </span>
+                </div>
+              )}
+
+              {twoFactorChallengeToken && resendMessage && !isSuccess && !generalError && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-start gap-2.5 rounded-ui-control bg-success/[0.12] p-3 text-ui-callout text-success-text"
+                >
+                  <Icon
+                    name="check_circle"
+                    size={16}
+                    className="mt-0.5 shrink-0"
+                  />
+                  <span className="font-medium leading-snug">
+                    {resendMessage}
                   </span>
                 </div>
               )}
@@ -273,61 +388,131 @@ function SignInPage() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-                <TextField
-                  label="Tên đăng nhập"
-                  name="username"
-                  type="text"
-                  required
-                  autoComplete="username"
-                  spellCheck={false}
-                  value={username}
-                  onChange={(e) => handleUsernameChange(e.target.value)}
-                  placeholder="Nhập tên đăng nhập…"
-                  error={fieldErrors.username}
-                  disabled={loading || isSuccess}
-                  icon="person"
-                />
-
-                <TextField
-                  label="Mật khẩu"
-                  name="password"
-                  type={showPassword ? "text" : "password"}
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => handlePasswordChange(e.target.value)}
-                  placeholder="Nhập mật khẩu…"
-                  error={fieldErrors.password}
-                  disabled={loading || isSuccess}
-                  icon="lock"
-                  trailingElement={
-                    <IconButton
-                      type="button"
-                      size="sm"
-                      icon={showPassword ? "visibility_off" : "visibility"}
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      disabled={loading || isSuccess}
-                      ariaLabel={
-                        showPassword ? "Ẩn mật khẩu" : "Hiển thị mật khẩu"
-                      }
-                    />
-                  }
-                />
-
-                <div className="pt-1">
-                  <Button
-                    type="submit"
-                    variant="filled"
-                    size="lg"
-                    loading={loading}
+              {twoFactorChallengeToken ? (
+                <form onSubmit={handleVerifyOtp} className="space-y-4" noValidate>
+                  <TextField
+                    label="Mã xác thực 2FA (OTP)"
+                    name="otp"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    spellCheck={false}
+                    maxLength={10}
+                    required
+                    value={otpCode}
+                    onChange={(e) => {
+                      setOtpCode(e.target.value);
+                      if (otpError) setOtpError("");
+                      if (generalError) setGeneralError("");
+                    }}
+                    placeholder="Nhập mã 6 chữ số…"
+                    error={otpError}
                     disabled={loading || isSuccess}
-                    className="w-full"
-                  >
-                    {loading ? "Đang đăng nhập…" : "Đăng nhập"}
-                  </Button>
-                </div>
-              </form>
+                    supportingText="Mã xác thực có hiệu lực trong vòng 5 phút."
+                    icon="key"
+                  />
+
+                  <div className="space-y-2.5 pt-1">
+                    <Button
+                      type="submit"
+                      variant="filled"
+                      size="lg"
+                      loading={loading}
+                      disabled={loading || isSuccess}
+                      className="w-full"
+                    >
+                      {loading ? "Đang xác nhận…" : "Xác nhận đăng nhập"}
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outlined"
+                      size="md"
+                      icon="send"
+                      loading={isResending}
+                      disabled={
+                        isResending || loading || isSuccess || resendCountdown > 0
+                      }
+                      onClick={handleResendOtp}
+                      className="w-full"
+                    >
+                      {isResending
+                        ? "Đang gửi lại…"
+                        : resendCountdown > 0
+                        ? `Gửi lại mã (${resendCountdown}s)`
+                        : "Gửi lại mã"}
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outlined"
+                      size="md"
+                      icon="arrow_back"
+                      disabled={loading || isSuccess}
+                      onClick={handleBackToSignIn}
+                      className="w-full"
+                    >
+                      Quay lại đăng nhập
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+                  <TextField
+                    label="Tên đăng nhập"
+                    name="username"
+                    type="text"
+                    required
+                    autoComplete="username"
+                    spellCheck={false}
+                    value={username}
+                    onChange={(e) => handleUsernameChange(e.target.value)}
+                    placeholder="Nhập tên đăng nhập…"
+                    error={fieldErrors.username}
+                    disabled={loading || isSuccess}
+                    icon="person"
+                  />
+
+                  <TextField
+                    label="Mật khẩu"
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => handlePasswordChange(e.target.value)}
+                    placeholder="Nhập mật khẩu…"
+                    error={fieldErrors.password}
+                    disabled={loading || isSuccess}
+                    icon="lock"
+                    trailingElement={
+                      <IconButton
+                        type="button"
+                        size="sm"
+                        icon={showPassword ? "visibility_off" : "visibility"}
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        disabled={loading || isSuccess}
+                        ariaLabel={
+                          showPassword ? "Ẩn mật khẩu" : "Hiển thị mật khẩu"
+                        }
+                      />
+                    }
+                  />
+
+                  <div className="pt-1">
+                    <Button
+                      type="submit"
+                      variant="filled"
+                      size="lg"
+                      loading={loading}
+                      disabled={loading || isSuccess}
+                      className="w-full"
+                    >
+                      {loading ? "Đang đăng nhập…" : "Đăng nhập"}
+                    </Button>
+                  </div>
+                </form>
+              )}
 
               <div className="border-t border-hairline pt-4 text-center text-ui-callout text-ink-2">
                 Tài khoản mới do Quản lý (MANAGER) cấp phát trong mục Nhân viên.

@@ -12,6 +12,10 @@ import type {
 	ChangePasswordRequest,
 	SendVerificationCodeRequest,
 	VerifyEmailRequest,
+	UpdateTwoFactorRequest,
+	VerifyTwoFactorSignInRequest,
+	ResendTwoFactorSignInRequest,
+	UserSession,
 } from "../types/AuthType";
 
 export const AuthApi = {
@@ -110,6 +114,92 @@ export const AuthApi = {
 	 */
 	verifyEmail(request: VerifyEmailRequest): Promise<ResponseDTO<UserProfile>> {
 		return HttpService.post<ResponseDTO<UserProfile>>("/api/auth/email/verify", request);
+	},
+
+	/**
+	 * Bật / tắt xác thực 2 yếu tố qua email
+	 */
+	updateTwoFactor(request: UpdateTwoFactorRequest): Promise<ResponseDTO<UserProfile>> {
+		return HttpService.put<ResponseDTO<UserProfile>>("/api/auth/2fa", request);
+	},
+
+	/**
+	 * Gửi mã xác nhận OTP để bật 2FA qua email
+	 */
+	sendEnableTwoFactorCode(): Promise<ResponseDTO<void>> {
+		return HttpService.post<ResponseDTO<void>>("/api/auth/2fa/enable/send-code");
+	},
+
+	/**
+	 * Xác nhận mã OTP để kích hoạt 2FA qua email
+	 */
+	confirmEnableTwoFactor(request: VerifyEmailRequest): Promise<ResponseDTO<UserProfile>> {
+		return HttpService.post<ResponseDTO<UserProfile>>("/api/auth/2fa/enable/confirm", request);
+	},
+
+	/**
+	 * Gửi mã xác nhận OTP để tắt 2FA qua email
+	 */
+	sendDisableTwoFactorCode(): Promise<ResponseDTO<void>> {
+		return HttpService.post<ResponseDTO<void>>("/api/auth/2fa/disable/send-code");
+	},
+
+	/**
+	 * Xác nhận mã OTP để tắt 2FA qua email
+	 */
+	confirmDisableTwoFactor(request: VerifyEmailRequest): Promise<ResponseDTO<UserProfile>> {
+		return HttpService.post<ResponseDTO<UserProfile>>("/api/auth/2fa/disable/confirm", request);
+	},
+
+	/**
+	 * Xác minh OTP 2FA khi đăng nhập
+	 */
+	verifyTwoFactorSignIn(
+		request: VerifyTwoFactorSignInRequest,
+	): Promise<ResponseDTO<SignInResponse>> {
+		return HttpService.post<ResponseDTO<SignInResponse>>(
+			"/api/auth/2fa/verify-signin",
+			request,
+			{ skipAuth: true },
+		);
+	},
+
+	/**
+	 * Gửi lại mã OTP 2FA khi đăng nhập
+	 */
+	resendTwoFactorSignIn(
+		request: ResendTwoFactorSignInRequest,
+	): Promise<ResponseDTO<SignInResponse>> {
+		return HttpService.post<ResponseDTO<SignInResponse>>(
+			"/api/auth/2fa/resend-signin",
+			request,
+			{ skipAuth: true },
+		);
+	},
+
+	/**
+	 * Lấy danh sách các phiên đăng nhập đang hoạt động
+	 */
+	getSessions(): Promise<ResponseDTO<UserSession[]>> {
+		return HttpService.get<ResponseDTO<UserSession[]>>("/api/auth/sessions");
+	},
+
+	/**
+	 * Thu hồi một phiên đăng nhập theo sessionId
+	 */
+	revokeSession(sessionId: string): Promise<ResponseDTO<void>> {
+		return HttpService.delete<ResponseDTO<void>>(
+			`/api/auth/sessions/${encodeURIComponent(sessionId)}`,
+		);
+	},
+
+	/**
+	 * Đăng xuất tất cả các thiết bị khác (giữ phiên hiện tại)
+	 */
+	revokeOtherSessions(): Promise<ResponseDTO<{ revoked_count: number }>> {
+		return HttpService.delete<ResponseDTO<{ revoked_count: number }>>(
+			"/api/auth/sessions/others",
+		);
 	},
 
 	/**

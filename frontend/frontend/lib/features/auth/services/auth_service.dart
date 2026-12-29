@@ -99,6 +99,65 @@ class AuthService {
     return res.data as Map<String, dynamic>;
   }
 
+  Future<Map<String, dynamic>> updateTwoFactor(bool enabled) async {
+    final res = await _client.authDio.put(
+      ApiConstants.updateTwoFactor,
+      data: {'enabled': enabled},
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> sendEnableTwoFactorCode() async {
+    final res = await _client.authDio.post(ApiConstants.sendEnableTwoFactorCode);
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> confirmEnableTwoFactor(String code) async {
+    final res = await _client.authDio.post(
+      ApiConstants.confirmEnableTwoFactor,
+      data: {'code': code.trim()},
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> sendDisableTwoFactorCode() async {
+    final res =
+        await _client.authDio.post(ApiConstants.sendDisableTwoFactorCode);
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> confirmDisableTwoFactor(String code) async {
+    final res = await _client.authDio.post(
+      ApiConstants.confirmDisableTwoFactor,
+      data: {'code': code.trim()},
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> verifyTwoFactorSignIn({
+    required String challengeToken,
+    required String code,
+  }) async {
+    final res = await _client.authDio.post(
+      ApiConstants.verifyTwoFactorSignIn,
+      data: {
+        'challenge_token': challengeToken,
+        'code': code.trim(),
+      },
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> resendTwoFactorSignIn({
+    required String challengeToken,
+  }) async {
+    final res = await _client.authDio.post(
+      ApiConstants.resendTwoFactorSignIn,
+      data: {'challenge_token': challengeToken},
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> getInstanceInfo() async {
     final res = await _client.authDio.get(ApiConstants.authInstance);
     return res.data as Map<String, dynamic>;
@@ -134,6 +193,23 @@ class AuthService {
 
   Future<Map<String, dynamic>> unlockUser(int id) async {
     final res = await _client.authDio.patch(ApiConstants.unlockUser(id));
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getSessions() async {
+    final res = await _client.authDio.get(ApiConstants.sessions);
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> revokeSession(String sessionId) async {
+    final res = await _client.authDio.delete(
+      ApiConstants.revokeSession(sessionId),
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> revokeOtherSessions() async {
+    final res = await _client.authDio.delete(ApiConstants.revokeOtherSessions);
     return res.data as Map<String, dynamic>;
   }
 }

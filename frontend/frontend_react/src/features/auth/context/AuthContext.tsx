@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { ACCESS_TOKEN, REFRESH_TOKEN } from "../../../constants/StorageKey";
-import type { SignInRequest, UserProfile } from "../types/AuthType";
+import type { SignInRequest, SignInResult, UserProfile } from "../types/AuthType";
 import { AuthApi } from "../api/AuthApi";
 import { tokenStorage } from "../../../utils/TokenStorage";
 import { clearQueryCache } from "../../../lib/queryCache";
@@ -8,7 +8,8 @@ import { clearQueryCache } from "../../../lib/queryCache";
 interface AuthContextType {
     user: UserProfile | null;
     isInitializing: boolean;
-    signin: (credentials: SignInRequest) => Promise<UserProfile>;
+    signin: (credentials: SignInRequest) => Promise<SignInResult>;
+    verifyTwoFactorSignIn: (challengeToken: string, code: string) => Promise<UserProfile>;
     loginWithTokens: (accessToken: string, refreshToken: string) => Promise<UserProfile>;
     signout: () => Promise<void>;
     updateUser: (updatedUser: UserProfile) => void;
@@ -59,14 +60,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }, [fetchUserProfile]);
 
     // Luồng khi nhấn nút Đăng nhập ở trang Login
-    const signin = async (credentials: SignInRequest): Promise<UserProfile> => {
+    const signin = async (credentials: SignInRequest): Promise<SignInResult> => {
         const { data } = await AuthApi.signIn(credentials);
+
+        if (data.requires_two_factor && data.challenge_token) {
+            return {
+                requiresTwoFactor: true,
+                challengeToken: data.challenge_token,
+                maskedEmail: data.masked_email,
+            };
+        }
+
+        if (!data.access_token || !data.refresh_token) {
+            throw new Error("Phản hồi đăng nhập không hợp lệ.");
+        }
 
         // Lưu 2 token vào localStorage
         localStorage.setItem(ACCESS_TOKEN, data.access_token);
         localStorage.setItem(REFRESH_TOKEN, data.refresh_token);
 
         // Gọi API lấy thông tin user và lưu lại dùng chung cho phiên
+        const profile = await fetchUserProfile();
+        return { requiresTwoFactor: false, user: profile };
+    };
+
+    const verifyTwoFactorSignIn = async (
+        challengeToken: string,
+        code: string
+    ): Promise<UserProfile> => {
+        const { data } = await AuthApi.verifyTwoFactorSignIn({
+            challenge_token: challengeToken,
+            code,
+        });
+
+        if (!data.access_token || !data.refresh_token) {
+            throw new Error("Phản hồi xác thực 2 yếu tố không hợp lệ.");
+        }
+
+        localStorage.setItem(ACCESS_TOKEN, data.access_token);
+        localStorage.setItem(REFRESH_TOKEN, data.refresh_token);
         return await fetchUserProfile();
     };
 
@@ -97,7 +129,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }, []);
 
     return (
-        <AuthContext.Provider value={{ user, isInitializing, signin, loginWithTokens, signout, updateUser, refreshUserProfile: fetchUserProfile }}>
+        <AuthContext.Provider value={{ user, isInitializing, signin, verifyTwoFactorSignIn, loginWithTokens, signout, updateUser, refreshUserProfile: fetchUserProfile }}>
             {children}
         </AuthContext.Provider>
     );

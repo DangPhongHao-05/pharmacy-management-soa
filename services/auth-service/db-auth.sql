@@ -20,6 +20,7 @@ create table if not exists public."users" (
 
   "email" text null,
   "email_verified" boolean not null default false,
+  "two_factor_enabled" boolean not null default false,
 
   "role" text not null check("role" in ('MANAGER', 'STAFF')) default 'STAFF',
   "status" text not null check ("status" in ('ACTIVE', 'INACTIVE')) default 'ACTIVE',
@@ -54,12 +55,20 @@ drop table if exists public."refresh_tokens" cascade;
 create table if not exists public."refresh_tokens" (
   "id" bigint not null generated always as identity primary key,
   "jti" text not null unique,
+  "user_id" bigint null references public."users"("id") on delete cascade,
+  "session_id" text null,
+  "device_name" text null,
+  "user_agent" text null,
+  "ip_address" text null,
+  "created_at" timestamptz null default now(),
+  "last_active_at" timestamptz null default now(),
   "expiry_date" timestamptz not null,
   "revoked" boolean not null default false
 );
 
 create index "index_refresh_tokens_jti" on public."refresh_tokens"("jti");
 create index "index_refresh_tokens_expiry_date" on public."refresh_tokens"("expiry_date");
+create index "index_refresh_tokens_user_id_revoked" on public."refresh_tokens"("user_id", "revoked");
 
 select cron.schedule(
   'delete-expired-access-tokens',

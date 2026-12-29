@@ -10,6 +10,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 @RequiredArgsConstructor
@@ -23,7 +26,7 @@ public class RefreshTokenService {
 	RefreshTokenRepository refreshTokenRepository;
 
 	@Transactional
-	public void validateAndRevoke(String jti) {
+	public RefreshToken validateAndRevoke(String jti) {
 		RefreshToken currentRefreshToken = refreshTokenRepository
 				.findByJti(jti)
 				.orElseThrow(() ->
@@ -38,7 +41,7 @@ public class RefreshTokenService {
 		}
 
 		currentRefreshToken.setRevoked(true);
-		refreshTokenRepository.save(currentRefreshToken);
+		return refreshTokenRepository.save(currentRefreshToken);
 	}
 
 	@Transactional
@@ -46,6 +49,77 @@ public class RefreshTokenService {
 		RefreshToken currentRefreshToken = findByJtiOrThrow(jti);
 		currentRefreshToken.setRevoked(true);
 		save(currentRefreshToken);
+	}
+
+	@Transactional(readOnly = true)
+	public List<RefreshToken> findActiveSessionsByUserId(Long userId) {
+		return refreshTokenRepository
+				.findAllByUserIdAndRevokedFalseAndExpiryDateAfterOrderByLastActiveAtDesc(
+						userId,
+						Instant.now()
+				);
+	}
+
+	@Transactional(readOnly = true)
+	public boolean hasActiveSession(Long userId, String sessionId) {
+		if (userId == null || sessionId == null || sessionId.isBlank()) {
+			return false;
+		}
+		return refreshTokenRepository.existsByUserIdAndSessionIdAndRevokedFalseAndExpiryDateAfter(
+				userId,
+				sessionId,
+				Instant.now()
+		);
+	}
+
+	@Transactional
+	public void revokeBySessionIdIfPresent(Long userId, String sessionId) {
+		if (userId == null || sessionId == null || sessionId.isBlank()) {
+			return;
+		}
+		List<RefreshToken> activeTokens = refreshTokenRepository
+				.findAllByUserIdAndSessionIdAndRevokedFalse(userId, sessionId);
+		if (activeTokens.isEmpty()) {
+			return;
+		}
+		for (RefreshToken token : activeTokens) {
+			token.setRevoked(true);
+		}
+		refreshTokenRepository.saveAll(activeTokens);
+	}
+
+	@Transactional
+	public int revokeSession(Long userId, String sessionId) {
+		List<RefreshToken> activeTokens = refreshTokenRepository
+				.findAllByUserIdAndSessionIdAndRevokedFalse(userId, sessionId);
+		if (activeTokens.isEmpty()) {
+			throw new GlobalException(GlobalException.Type.NOT_FOUND, "Không tìm thấy phiên đăng nhập đang hoạt động");
+		}
+		for (RefreshToken token : activeTokens) {
+			token.setRevoked(true);
+		}
+		refreshTokenRepository.saveAll(activeTokens);
+		return activeTokens.size();
+	}
+
+	@Transactional
+	public int revokeOtherSessions(Long userId, String currentSessionId) {
+		List<RefreshToken> activeTokens = refreshTokenRepository
+				.findAllByUserIdAndRevokedFalseAndExpiryDateAfter(userId, Instant.now());
+		Set<String> revokedSessions = new HashSet<>();
+		List<RefreshToken> toRevoke = activeTokens.stream()
+				.filter(token -> currentSessionId == null || currentSessionId.isBlank()
+						|| !currentSessionId.equals(token.getSessionId()))
+				.toList();
+		if (toRevoke.isEmpty()) {
+			return 0;
+		}
+		for (RefreshToken token : toRevoke) {
+			token.setRevoked(true);
+			revokedSessions.add(token.getSessionId() != null ? token.getSessionId() : token.getJti());
+		}
+		refreshTokenRepository.saveAll(toRevoke);
+		return revokedSessions.size();
 	}
 
 	/**

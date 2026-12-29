@@ -66,10 +66,20 @@ public class UserService {
 				}
 				user.setEmail(newEmail.isEmpty() ? null : newEmail);
 				user.setEmailVerified(false);
+				user.setTwoFactorEnabled(false);
 			}
 		}
 
 		return save(user);
+	}
+
+	@Transactional
+	public User updateTwoFactorEnabled(Long userId, boolean enabled) {
+		findByIdOrThrow(userId);
+		if (enabled) {
+			throw new GlobalException(GlobalException.Type.INVALID_REQUEST, "Vui lòng nhập mã xác nhận gửi qua email để bật xác thực 2 yếu tố");
+		}
+		throw new GlobalException(GlobalException.Type.INVALID_REQUEST, "Vui lòng nhập mã xác nhận gửi qua email để tắt xác thực 2 yếu tố");
 	}
 
 	@Transactional

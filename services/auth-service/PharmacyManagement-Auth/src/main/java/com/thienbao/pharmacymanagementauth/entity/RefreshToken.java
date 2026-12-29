@@ -29,7 +29,8 @@ import java.time.Instant;
 		name = "refresh_tokens",
 		indexes = {
 				@Index(name = "index_refresh_tokens_jti", columnList = "jti"),
-				@Index(name = "index_refresh_tokens_expiry_date", columnList = "expiry_date")
+				@Index(name = "index_refresh_tokens_expiry_date", columnList = "expiry_date"),
+				@Index(name = "index_refresh_tokens_user_id_revoked", columnList = "user_id, revoked")
 		}
 )
 public class RefreshToken {
@@ -42,6 +43,27 @@ public class RefreshToken {
 	@Column(name = "jti", nullable = false, unique = true)
 	String jti;
 
+	@Column(name = "user_id", nullable = true)
+	Long userId;
+
+	@Column(name = "session_id", nullable = true)
+	String sessionId;
+
+	@Column(name = "device_name", nullable = true)
+	String deviceName;
+
+	@Column(name = "user_agent", nullable = true)
+	String userAgent;
+
+	@Column(name = "ip_address", nullable = true)
+	String ipAddress;
+
+	@Column(name = "created_at", nullable = true)
+	Instant createdAt;
+
+	@Column(name = "last_active_at", nullable = true)
+	Instant lastActiveAt;
+
 	@Column(name = "expiry_date", nullable = false)
 	Instant expiryDate;
 
@@ -50,7 +72,16 @@ public class RefreshToken {
 
 	@PrePersist
 	public void prePersist() {
-		revoked = false;
+		if (revoked == null) {
+			revoked = false;
+		}
+		Instant now = Instant.now();
+		if (createdAt == null) {
+			createdAt = now;
+		}
+		if (lastActiveAt == null) {
+			lastActiveAt = now;
+		}
 	}
 
 }

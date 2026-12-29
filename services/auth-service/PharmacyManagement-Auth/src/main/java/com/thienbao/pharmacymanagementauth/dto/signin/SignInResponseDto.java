@@ -14,7 +14,10 @@ import lombok.experimental.FieldDefaults;
 
 @JsonPropertyOrder(value = {
 		"access_token",
-		"refresh_token"
+		"refresh_token",
+		"requires_two_factor",
+		"challenge_token",
+		"masked_email"
 })
 @JsonInclude(value = JsonInclude.Include.NON_NULL)
 @FieldDefaults(level = AccessLevel.PRIVATE)
@@ -31,5 +34,14 @@ public final class SignInResponseDto {
 
 	@JsonProperty(value = "refresh_token")
 	String refreshToken;
+
+	@JsonProperty(value = "requires_two_factor")
+	Boolean requiresTwoFactor;
+
+	@JsonProperty(value = "challenge_token")
+	String challengeToken;
+
+	@JsonProperty(value = "masked_email")
+	String maskedEmail;
 
 }

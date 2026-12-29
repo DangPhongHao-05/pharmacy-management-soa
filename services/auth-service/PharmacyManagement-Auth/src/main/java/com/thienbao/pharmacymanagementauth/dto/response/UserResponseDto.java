@@ -20,6 +20,7 @@ import java.time.Instant;
 		"username",
 		"email",
 		"email_verified",
+		"two_factor_enabled",
 		"display_name",
 		"avatar_url",
 		"provider",
@@ -49,6 +50,9 @@ public class UserResponseDto {
 
 	@JsonProperty(value = "email_verified")
 	Boolean emailVerified;
+
+	@JsonProperty(value = "two_factor_enabled")
+	Boolean twoFactorEnabled;
 
 	@JsonProperty(value = "display_name")
 	String displayName;

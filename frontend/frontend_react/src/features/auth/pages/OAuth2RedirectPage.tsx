@@ -36,7 +36,11 @@ function OAuth2RedirectPage() {
           oauth_authorization_code: authCode,
         });
 
-        if (response.success && response.data) {
+        if (
+          response.success &&
+          response.data?.access_token &&
+          response.data?.refresh_token
+        ) {
           await loginWithTokens(
             response.data.access_token,
             response.data.refresh_token

@@ -65,16 +65,21 @@ public class SecurityConfig {
 
 						.requestMatchers(HttpMethod.GET, "/api/auth/user").authenticated()
 						.requestMatchers(HttpMethod.GET, "/api/auth/state").authenticated()
+						.requestMatchers(HttpMethod.PUT, "/api/auth/2fa").authenticated()
+						.requestMatchers(HttpMethod.POST, "/api/auth/2fa/enable/send-code").authenticated()
+						.requestMatchers(HttpMethod.POST, "/api/auth/2fa/enable/confirm").authenticated()
+						.requestMatchers(HttpMethod.POST, "/api/auth/2fa/disable/send-code").authenticated()
+						.requestMatchers(HttpMethod.POST, "/api/auth/2fa/disable/confirm").authenticated()
+						.requestMatchers(HttpMethod.POST, "/api/auth/2fa/verify-signin").permitAll()
+						.requestMatchers(HttpMethod.POST, "/api/auth/2fa/resend-signin").permitAll()
+						.requestMatchers(HttpMethod.GET, "/api/auth/sessions").authenticated()
+						.requestMatchers(HttpMethod.DELETE, "/api/auth/sessions/**").authenticated()
 
 						/// OAuthController
 
-						.requestMatchers(HttpMethod.POST, "/api/auth/google/signin").permitAll()
+						.requestMatchers("/api/auth/google/**").denyAll()
 						.requestMatchers(HttpMethod.POST, "/api/auth/mezon/signin").permitAll()
-
-						.requestMatchers(HttpMethod.POST, "/api/auth/google/exchange").permitAll()
 						.requestMatchers(HttpMethod.POST, "/api/auth/mezon/exchange").permitAll()
-
-						.requestMatchers(HttpMethod.GET, "/api/auth/google/callback").permitAll()
 						.requestMatchers(HttpMethod.GET, "/api/auth/mezon/callback").permitAll()
 						.requestMatchers(HttpMethod.GET, "/api/auth/instance").permitAll()
 

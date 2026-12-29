@@ -36,7 +36,9 @@ class ApiInterceptor extends Interceptor {
   ) async {
     if (err.response?.statusCode == 401 &&
         !err.requestOptions.path.contains(ApiConstants.signIn) &&
-        !err.requestOptions.path.contains(ApiConstants.refreshToken)) {
+        !err.requestOptions.path.contains(ApiConstants.refreshToken) &&
+        !err.requestOptions.path.contains(ApiConstants.verifyTwoFactorSignIn) &&
+        !err.requestOptions.path.contains(ApiConstants.resendTwoFactorSignIn)) {
       final refreshToken = storageService.refreshToken;
       if (refreshToken != null && refreshToken.isNotEmpty) {
         try {

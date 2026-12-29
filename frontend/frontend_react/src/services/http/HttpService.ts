@@ -20,6 +20,8 @@ const PUBLIC_AUTH_PATHS = [
   "/api/auth/signin",
   "/api/auth/signup",
   AUTH_REFRESH_PATH,
+  "/api/auth/2fa/verify-signin",
+  "/api/auth/2fa/resend-signin",
   "/api/auth/google/",
   "/api/auth/mezon/",
 ];
