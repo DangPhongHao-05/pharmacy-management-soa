@@ -64,8 +64,14 @@ class _NotificationViewState extends State<NotificationView> {
                             LgSegmentedControl<String>(
                               items: [
                                 ('ALL', 'Tất cả (${vm.items.length})'),
-                                ('EXPIRING', 'Hạn dùng'),
-                                ('LOW_STOCK', 'Tồn thấp'),
+                                (
+                                  'EXPIRING',
+                                  'Hạn dùng (${vm.items.where((e) => e.id.startsWith('exp_')).length})',
+                                ),
+                                (
+                                  'LOW_STOCK',
+                                  'Tồn thấp (${vm.items.where((e) => e.id.startsWith('low_')).length})',
+                                ),
                               ],
                               value: vm.typeFilter,
                               onChanged: vm.setTypeFilter,

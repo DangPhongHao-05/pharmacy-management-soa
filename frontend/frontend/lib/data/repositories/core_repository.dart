@@ -244,12 +244,16 @@ class CoreRepository {
     required String name,
     required String baseUnit,
     required int salePrice,
+    String? imageUrl,
   }) async {
+    final trimmedUrl = imageUrl?.trim();
     final res = await _remote.createMedicine({
       'categoryId': categoryId,
       'name': name,
       'baseUnit': baseUnit,
       'salePrice': salePrice,
+      'imageUrl':
+          (trimmedUrl != null && trimmedUrl.isNotEmpty) ? trimmedUrl : null,
     });
     return MedicineCatalogModel.fromJson(res);
   }
@@ -260,12 +264,16 @@ class CoreRepository {
     required String name,
     required String baseUnit,
     required int salePrice,
+    String? imageUrl,
   }) async {
+    final trimmedUrl = imageUrl?.trim();
     final res = await _remote.updateMedicine(id, {
       'categoryId': categoryId,
       'name': name,
       'baseUnit': baseUnit,
       'salePrice': salePrice,
+      'imageUrl':
+          (trimmedUrl != null && trimmedUrl.isNotEmpty) ? trimmedUrl : null,
     });
     return MedicineCatalogModel.fromJson(res);
   }

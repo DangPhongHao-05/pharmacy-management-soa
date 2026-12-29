@@ -17,7 +17,7 @@ class HomeRepository {
   Future<HomeDashboardModel> loadDashboard() async {
     final results = await Future.wait([
       _reportingRepository.getSummary(),
-      _coreRepository.getExpiringAlerts(days: 60),
+      _coreRepository.getExpiringAlerts(days: 90),
       _coreRepository.getLowStockAlerts(threshold: 50),
       _salesRepository.listSales(limit: 5),
     ]);

@@ -70,4 +70,80 @@ class ReportingRemoteDatasource {
     );
     return res.data as Map<String, dynamic>;
   }
+
+  Future<Map<String, dynamic>> getSalesAnalytics({
+    int? days,
+    String? fromDate,
+    String? toDate,
+    bool completedOnly = false,
+  }) async {
+    final res = await _client.reportingDio.get(
+      ApiConstants.reportSalesAnalytics,
+      queryParameters: {
+        'days': ?days,
+        if (fromDate != null && fromDate.isNotEmpty) 'fromDate': fromDate,
+        if (toDate != null && toDate.isNotEmpty) 'toDate': toDate,
+        'completedOnly': completedOnly,
+      },
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getInventoryAnalytics({
+    int expiringDays = 90,
+    int lowStockThreshold = 50,
+    int salesWindowDays = 30,
+  }) async {
+    final res = await _client.reportingDio.get(
+      ApiConstants.reportInventoryAnalytics,
+      queryParameters: {
+        'expiringDays': expiringDays,
+        'lowStockThreshold': lowStockThreshold,
+        'salesWindowDays': salesWindowDays,
+      },
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getProcurementAnalytics({
+    int? days,
+    String? fromDate,
+    String? toDate,
+  }) async {
+    final res = await _client.reportingDio.get(
+      ApiConstants.reportProcurementAnalytics,
+      queryParameters: {
+        'days': ?days,
+        if (fromDate != null && fromDate.isNotEmpty) 'fromDate': fromDate,
+        if (toDate != null && toDate.isNotEmpty) 'toDate': toDate,
+      },
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getLoyaltyAnalytics() async {
+    final res =
+        await _client.reportingDio.get(ApiConstants.reportLoyaltyAnalytics);
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getProfitAnalytics({
+    int? days,
+    String? fromDate,
+    String? toDate,
+    bool completedOnly = false,
+    int expiringDays = 90,
+  }) async {
+    final res = await _client.reportingDio.get(
+      ApiConstants.reportProfitAnalytics,
+      queryParameters: {
+        'days': ?days,
+        if (fromDate != null && fromDate.isNotEmpty) 'fromDate': fromDate,
+        if (toDate != null && toDate.isNotEmpty) 'toDate': toDate,
+        'completedOnly': completedOnly,
+        'expiringDays': expiringDays,
+      },
+    );
+    return res.data as Map<String, dynamic>;
+  }
 }

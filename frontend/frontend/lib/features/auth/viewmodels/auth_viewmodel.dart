@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../models/user_model.dart';
 import '../repositories/auth_repository.dart';
+import '../utils/role_utils.dart';
 
 class AuthViewModel extends ChangeNotifier {
   final AuthRepository _repository;
@@ -18,9 +19,9 @@ class AuthViewModel extends ChangeNotifier {
   bool get isAuthenticated => _currentUser != null;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
+  bool get isManager => isManagerRole(_currentUser?.role);
   bool get isAdmin =>
-      _currentUser?.role.toLowerCase() == 'admin' ||
-      _currentUser?.role.toLowerCase() == 'manager';
+      isManager || normalizeRole(_currentUser?.role) == 'ADMIN';
 
   String _extractError(Object e, String fallback) {
     if (e is DioException) {

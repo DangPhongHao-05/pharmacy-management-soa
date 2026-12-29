@@ -9,17 +9,22 @@ import '../../../models/sale_model.dart';
 import '../../../shared/extensions/format_extensions.dart';
 import '../../../shared/widgets/empty_state_widget.dart';
 import '../../../shared/widgets/lg/lg_widgets.dart';
+import '../../auth/utils/role_utils.dart';
 import '../../auth/viewmodels/auth_viewmodel.dart';
+import '../../customers/views/customers_view.dart';
 import '../../employees/views/employees_view.dart';
 import '../../imports/views/imports_view.dart';
 import '../../medicines/views/medicines_view.dart';
+import '../../notification/models/notification_item_model.dart';
 import '../../notification/viewmodels/notification_viewmodel.dart';
 import '../../notification/views/notification_view.dart';
 import '../../profile/views/profile_view.dart';
+import '../../profile/views/settings_view.dart';
 import '../../reports/views/reports_view.dart';
 import '../../sales/views/sales_pos_view.dart';
 import '../../suppliers/views/suppliers_view.dart';
 import '../viewmodels/home_viewmodel.dart';
+import '../widgets/command_palette_dialog.dart';
 
 class HomeView extends StatefulWidget {
   const HomeView({super.key});
@@ -31,14 +36,16 @@ class HomeView extends StatefulWidget {
 class _HomeViewState extends State<HomeView> {
   static const _titles = [
     'Tổng quan',
-    'Bán hàng POS',
+    'Bán hàng (POS)',
+    'Khách hàng & Tích điểm',
     'Kho & Thuốc',
     'Nhập kho',
     'Cảnh báo kho',
     'Nhà cung cấp',
     'Nhân viên',
     'Thống kê & Báo cáo',
-    'Hồ sơ & Cài đặt',
+    'Hồ sơ cá nhân',
+    'Cài đặt hệ thống',
   ];
 
   @override
@@ -71,6 +78,42 @@ class _HomeViewState extends State<HomeView> {
     );
   }
 
+  void _openCommandPalette() {
+    final authVm = context.read<AuthViewModel>();
+    final themeCtrl = context.read<ThemeController>();
+    final homeVm = context.read<HomeViewModel>();
+    final notifVm = context.read<NotificationViewModel>();
+    showCommandPaletteDialog(
+      context: context,
+      onNavigateTab: homeVm.setTab,
+      isDark: themeCtrl.isDark,
+      onToggleTheme: themeCtrl.toggleTheme,
+      alertCount: notifVm.items.length,
+      isManager: authVm.isManager,
+    );
+  }
+
+  Widget _accessDeniedCard(
+    BuildContext context, {
+    required String message,
+    required VoidCallback onGoHome,
+  }) {
+    return Padding(
+      padding: EdgeInsets.all(LgSpacing.pagePad(context)),
+      child: LgCard(
+        child: EmptyStateWidget(
+          icon: Icons.admin_panel_settings_outlined,
+          title: 'Không có quyền truy cập',
+          subtitle: message,
+          action: LgButton(
+            label: 'Về tổng quan',
+            onPressed: onGoHome,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final lg = LgColors.of(context);
@@ -79,18 +122,40 @@ class _HomeViewState extends State<HomeView> {
     final authVm = context.watch<AuthViewModel>();
     final themeCtrl = context.watch<ThemeController>();
     final user = authVm.currentUser;
+    final isManager = authVm.isManager;
+    final alertCount = notifVm.items.length;
     final selected = homeVm.selectedIndex.clamp(0, _titles.length - 1);
+    final isCompact = MediaQuery.sizeOf(context).width < 768;
 
     final pages = [
-      _DashboardTab(onNavigate: homeVm.setTab),
+      _DashboardTab(
+        onNavigate: homeVm.setTab,
+        isManager: isManager,
+      ),
       const SalesPosView(),
+      const CustomersView(standalone: false),
       const MedicinesView(),
       const ImportsView(),
       const NotificationView(standalone: false),
       const SuppliersView(standalone: false),
-      const EmployeesView(standalone: false),
-      const ReportsView(standalone: false),
-      const ProfileView(),
+      isManager
+          ? const EmployeesView(standalone: false)
+          : _accessDeniedCard(
+              context,
+              message:
+                  'Chức năng quản lý nhân viên chỉ dành cho Quản lý (MANAGER).',
+              onGoHome: () => homeVm.setTab(0),
+            ),
+      isManager
+          ? const ReportsView(standalone: false)
+          : _accessDeniedCard(
+              context,
+              message:
+                  'Báo cáo doanh thu và thống kê chỉ dành cho Quản lý (MANAGER).',
+              onGoHome: () => homeVm.setTab(0),
+            ),
+      ProfileView(onBack: () => homeVm.setTab(0)),
+      SettingsView(onBack: () => homeVm.setTab(0)),
     ];
 
     final sections = [
@@ -112,115 +177,85 @@ class _HomeViewState extends State<HomeView> {
             id: 1,
             label: 'Bán hàng (POS)',
             bottomLabel: 'Bán hàng',
-            icon: Icons.point_of_sale_outlined,
+            icon: Icons.add_shopping_cart_outlined,
             showInBottomTab: true,
           ),
           const LgNavItem(
             id: 2,
-            label: 'Kho & Danh mục thuốc',
-            bottomLabel: 'Kho',
-            icon: Icons.medication_outlined,
-            showInBottomTab: true,
+            label: 'Khách hàng & Điểm',
+            icon: Icons.badge_outlined,
           ),
           const LgNavItem(
             id: 3,
-            label: 'Nhập kho',
-            bottomLabel: 'Nhập',
-            icon: Icons.move_to_inbox_outlined,
+            label: 'Kho & Thuốc',
+            bottomLabel: 'Kho thuốc',
+            icon: Icons.science_outlined,
             showInBottomTab: true,
           ),
-          LgNavItem(
+          const LgNavItem(
             id: 4,
-            label: 'Cảnh báo kho',
-            icon: Icons.notifications_outlined,
-            badgeCount: notifVm.unreadCount,
+            label: 'Nhập kho',
+            icon: Icons.inventory_2_outlined,
           ),
-        ],
-      ),
-      const LgNavSection(
-        title: 'Quản trị',
-        items: [
           LgNavItem(
             id: 5,
-            label: 'Nhà cung cấp',
-            icon: Icons.local_shipping_outlined,
-          ),
-          LgNavItem(
-            id: 6,
-            label: 'Nhân viên',
-            icon: Icons.group_outlined,
-          ),
-          LgNavItem(
-            id: 7,
-            label: 'Thống kê & Báo cáo',
-            icon: Icons.bar_chart_outlined,
+            label: 'Cảnh báo kho',
+            bottomLabel: 'Cảnh báo',
+            icon: Icons.notifications_outlined,
+            badgeCount: alertCount,
+            showInBottomTab: true,
           ),
         ],
       ),
-      const LgNavSection(
-        title: 'Hệ thống',
+      LgNavSection(
+        title: 'Quản trị',
         items: [
-          LgNavItem(
-            id: 8,
-            label: 'Hồ sơ & Cài đặt',
-            bottomLabel: 'Hồ sơ',
-            icon: Icons.settings_outlined,
-            showInBottomTab: true,
+          const LgNavItem(
+            id: 6,
+            label: 'Nhà cung cấp',
+            icon: Icons.domain_outlined,
           ),
+          if (isManager) ...[
+            const LgNavItem(
+              id: 7,
+              label: 'Nhân viên',
+              icon: Icons.group_outlined,
+            ),
+            const LgNavItem(
+              id: 8,
+              label: 'Thống kê & Báo cáo',
+              icon: Icons.analytics_outlined,
+            ),
+          ],
         ],
       ),
     ];
 
-    final footer = InkWell(
-      onTap: () => homeVm.setTab(8),
-      borderRadius: LgRadius.controlAll,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-        child: Row(
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: lg.surface3,
-                borderRadius: LgRadius.pillAll,
-                border: Border.all(color: lg.hairline),
-              ),
-              child: Text(
-                user?.initials ?? 'U',
-                style: LgText.caption(lg, color: lg.ink, weight: FontWeight.w600),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    user?.effectiveName ?? 'Nhân viên',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: LgText.headline(lg),
-                  ),
-                  Text(
-                    user?.role ?? 'STAFF',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: LgText.caption(lg),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              tooltip: 'Đăng xuất',
-              icon: Icon(Icons.logout_rounded, size: 17, color: lg.ink3),
-              visualDensity: VisualDensity.compact,
-              onPressed: _signOut,
-            ),
-          ],
-        ),
+    const footerNavItems = [
+      LgNavItem(
+        id: 9,
+        label: 'Hồ sơ cá nhân',
+        icon: Icons.person_outline_rounded,
+      ),
+      LgNavItem(
+        id: 10,
+        label: 'Cài đặt hệ thống',
+        icon: Icons.settings_outlined,
+      ),
+    ];
+
+    final brandBadge = Container(
+      width: 28,
+      height: 28,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: lg.accentFill,
+        borderRadius: LgRadius.controlAll,
+      ),
+      child: Icon(
+        Icons.science_outlined,
+        size: 16,
+        color: lg.accentInk,
       ),
     );
 
@@ -230,92 +265,387 @@ class _HomeViewState extends State<HomeView> {
         brand: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.local_pharmacy_outlined, size: 20, color: lg.accentStrong),
+            brandBadge,
             const SizedBox(width: 8),
             Flexible(
               child: Text(
-                'PharmaSOA',
+                'PharmacySOA',
                 overflow: TextOverflow.ellipsis,
-                style: LgText.title2(lg),
+                style: LgText.title3(lg),
               ),
             ),
           ],
         ),
-        brandCollapsed: Icon(
-          Icons.local_pharmacy_outlined,
-          size: 20,
-          color: lg.accentStrong,
-        ),
+        brandCollapsed: brandBadge,
+        onBrandTap: () => homeVm.setTab(0),
+        rootBreadcrumb: 'PharmacySOA',
         sections: sections,
+        footerNavItems: footerNavItems,
         selectedId: selected,
         onSelect: homeVm.setTab,
-        sidebarFooter: footer,
+        onOpenCommandPalette: _openCommandPalette,
         title: _titles[selected],
         toolbarActions: [
-          Container(
-            padding: const EdgeInsets.all(2),
-            decoration: BoxDecoration(
-              color: lg.canvasSubtle,
+          // Command Palette trigger
+          if (!isCompact)
+            InkWell(
+              onTap: _openCommandPalette,
               borderRadius: LgRadius.controlAll,
-              border: Border.all(color: lg.hairline),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: themeCtrl.isDark ? 'Chế độ sáng' : 'Chế độ tối',
-                  icon: Icon(
-                    themeCtrl.isDark
-                        ? Icons.light_mode_outlined
-                        : Icons.dark_mode_outlined,
-                    size: 17,
-                    color: lg.ink2,
-                  ),
-                  constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-                  padding: EdgeInsets.zero,
-                  onPressed: themeCtrl.toggleTheme,
+              child: Container(
+                height: 32,
+                width: 196,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: lg.canvasSubtle,
+                  borderRadius: LgRadius.controlAll,
+                  border: Border.all(color: lg.hairlineStrong),
                 ),
-                Stack(
+                child: Row(
                   children: [
-                    IconButton(
-                      tooltip: 'Cảnh báo hạn dùng & tồn kho',
-                      icon: Icon(
-                        Icons.notifications_outlined,
-                        size: 17,
-                        color: lg.ink2,
+                    Icon(Icons.search_rounded, size: 15, color: lg.ink3),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Tìm nhanh…',
+                        overflow: TextOverflow.ellipsis,
+                        style: LgText.callout(lg),
                       ),
-                      constraints:
-                          const BoxConstraints.tightFor(width: 30, height: 30),
-                      padding: EdgeInsets.zero,
-                      onPressed: () => homeVm.setTab(4),
                     ),
-                    if (notifVm.unreadCount > 0)
-                      Positioned(
-                        top: 4,
-                        right: 4,
-                        child: Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            color: lg.danger,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1,
                       ),
+                      decoration: BoxDecoration(
+                        color: lg.surface,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: lg.hairline),
+                      ),
+                      child: Text(
+                        'Ctrl K',
+                        style: LgText.caption(lg, color: lg.ink3),
+                      ),
+                    ),
                   ],
                 ),
-              ],
+              ),
+            )
+          else
+            IconButton(
+              tooltip: 'Tìm nhanh',
+              icon: Icon(Icons.search_rounded, size: 18, color: lg.ink2),
+              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+              padding: EdgeInsets.zero,
+              onPressed: _openCommandPalette,
             ),
-          ),
-          if (selected == 0 && MediaQuery.sizeOf(context).width >= 640) ...[
-            const SizedBox(width: 10),
+          const SizedBox(width: 6),
+
+          // Quick POS trigger
+          if (!isCompact) ...[
             LgButton(
-              label: 'Tạo đơn bán',
-              icon: Icons.add_rounded,
-              variant: LgButtonVariant.accent,
+              label: 'Bán hàng',
+              icon: Icons.add_shopping_cart_outlined,
+              variant: LgButtonVariant.secondary,
               onPressed: () => homeVm.setTab(1),
             ),
+            const SizedBox(width: 4),
           ],
+
+          // Quick Add menu
+          PopupMenuButton<int>(
+            tooltip: 'Thao tác nhanh',
+            icon: Icon(Icons.add_rounded, size: 19, color: lg.ink2),
+            onSelected: homeVm.setTab,
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 1,
+                child: Row(
+                  children: [
+                    Icon(Icons.add_shopping_cart_outlined, size: 17),
+                    SizedBox(width: 8),
+                    Text('Tạo đơn bán (POS)'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 4,
+                child: Row(
+                  children: [
+                    Icon(Icons.inventory_2_outlined, size: 17),
+                    SizedBox(width: 8),
+                    Text('Lập phiếu nhập kho'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 3,
+                child: Row(
+                  children: [
+                    Icon(Icons.science_outlined, size: 17),
+                    SizedBox(width: 8),
+                    Text('Kho & Danh mục thuốc'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 6,
+                child: Row(
+                  children: [
+                    Icon(Icons.domain_outlined, size: 17),
+                    SizedBox(width: 8),
+                    Text('Nhà cung cấp'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          // Alerts popup button
+          PopupMenuButton<int>(
+            tooltip: 'Cảnh báo kho',
+            onOpened: () => notifVm.loadAlerts(),
+            onSelected: (_) => homeVm.setTab(5),
+            icon: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(Icons.notifications_outlined, size: 19, color: lg.ink2),
+                if (alertCount > 0)
+                  Positioned(
+                    top: -1,
+                    right: -1,
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: lg.accentFill,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            itemBuilder: (_) {
+              final items = notifVm.items;
+              return [
+                PopupMenuItem<int>(
+                  value: -1,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Cảnh báo kho ($alertCount)',
+                        style: LgText.headline(lg),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        'Xem tất cả',
+                        style: LgText.caption(
+                          lg,
+                          color: lg.accentStrong,
+                          weight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const PopupMenuDivider(),
+                if (items.isEmpty)
+                  PopupMenuItem<int>(
+                    value: -1,
+                    child: Text(
+                      'Không có cảnh báo tồn kho hay hạn dùng.',
+                      style: LgText.callout(lg),
+                    ),
+                  )
+                else
+                  for (final it in items.take(6))
+                    PopupMenuItem<int>(
+                      value: 5,
+                      child: SizedBox(
+                        width: 260,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: it.severity ==
+                                            NotificationSeverity.danger
+                                        ? lg.danger
+                                        : it.severity ==
+                                                NotificationSeverity.warning
+                                            ? lg.warning
+                                            : lg.accentStrong,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    it.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: LgText.callout(
+                                      lg,
+                                      color: lg.ink,
+                                      weight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 12, top: 2),
+                              child: Text(
+                                it.message,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: LgText.caption(lg),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+              ];
+            },
+          ),
+
+          // Theme toggle
+          IconButton(
+            tooltip: themeCtrl.isDark
+                ? 'Chuyển sang giao diện sáng'
+                : 'Chuyển sang giao diện tối',
+            icon: Icon(
+              themeCtrl.isDark
+                  ? Icons.light_mode_outlined
+                  : Icons.dark_mode_outlined,
+              size: 18,
+              color: lg.ink2,
+            ),
+            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+            padding: EdgeInsets.zero,
+            onPressed: themeCtrl.toggleTheme,
+          ),
+
+          // User menu
+          PopupMenuButton<String>(
+            tooltip: 'Tài khoản người dùng',
+            onSelected: (value) {
+              if (value == 'profile') {
+                homeVm.setTab(9);
+              } else if (value == 'settings') {
+                homeVm.setTab(10);
+              } else if (value == 'logout') {
+                _signOut();
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem<String>(
+                enabled: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      user?.effectiveName ?? 'Dược sĩ',
+                      style: LgText.headline(lg),
+                    ),
+                    Text(
+                      (user?.email != null && user!.email!.isNotEmpty)
+                          ? user.email!
+                          : '@${user?.username ?? 'user'}',
+                      style: LgText.caption(lg),
+                    ),
+                    const SizedBox(height: 6),
+                    LgBadge(
+                      label: roleDisplayLabel(user?.role),
+                      tone: LgTone.neutral,
+                      dot: false,
+                    ),
+                  ],
+                ),
+              ),
+              const PopupMenuDivider(),
+              const PopupMenuItem(
+                value: 'profile',
+                child: Row(
+                  children: [
+                    Icon(Icons.person_outline_rounded, size: 17),
+                    SizedBox(width: 8),
+                    Text('Hồ sơ cá nhân'),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'settings',
+                child: Row(
+                  children: [
+                    Icon(Icons.settings_outlined, size: 17),
+                    SizedBox(width: 8),
+                    Text('Cài đặt hệ thống'),
+                  ],
+                ),
+              ),
+              const PopupMenuDivider(),
+              PopupMenuItem(
+                value: 'logout',
+                child: Row(
+                  children: [
+                    Icon(Icons.logout_rounded, size: 17, color: lg.dangerText),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Đăng xuất',
+                      style: TextStyle(color: lg.dangerText),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 28,
+                    height: 28,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: lg.surface3,
+                      borderRadius: LgRadius.pillAll,
+                      border: Border.all(color: lg.hairline),
+                    ),
+                    child: Text(
+                      user?.initials ?? 'U',
+                      style: LgText.caption(
+                        lg,
+                        color: lg.ink,
+                        weight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (!isCompact) ...[
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 120),
+                      child: Text(
+                        user?.effectiveName ?? 'Dược sĩ',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: LgText.subhead(lg, color: lg.ink),
+                      ),
+                    ),
+                    Icon(Icons.expand_more_rounded, size: 15, color: lg.ink3),
+                  ],
+                ],
+              ),
+            ),
+          ),
         ],
         body: pages[selected],
       ),
@@ -325,8 +655,12 @@ class _HomeViewState extends State<HomeView> {
 
 class _DashboardTab extends StatelessWidget {
   final ValueChanged<int> onNavigate;
+  final bool isManager;
 
-  const _DashboardTab({required this.onNavigate});
+  const _DashboardTab({
+    required this.onNavigate,
+    required this.isManager,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -353,6 +687,8 @@ class _DashboardTab extends StatelessWidget {
     }
 
     final pad = LgSpacing.pagePad(context);
+    final expiringCount = data?.summary.expiringSoonCount ?? 0;
+    final lowStockCount = data?.summary.lowStockCount ?? 0;
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -377,35 +713,150 @@ class _DashboardTab extends StatelessWidget {
             padding: EdgeInsets.all(pad),
             children: [
               // Greeting row
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.end,
+                spacing: 12,
+                runSpacing: 10,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Xin chào, ${user?.effectiveName ?? 'Dược sĩ'}',
-                          style: LgText.largeTitle(lg),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Theo dõi doanh thu, đơn bán và tình trạng tồn kho hôm nay.',
-                          style: LgText.callout(lg),
-                        ),
-                      ],
-                    ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Xin chào, ${user?.effectiveName ?? 'Dược sĩ'}',
+                        style: LgText.largeTitle(lg),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Theo dõi doanh thu, đơn bán và tình trạng tồn kho hôm nay.',
+                        style: LgText.callout(lg),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  LgButton(
-                    label: 'Làm mới',
-                    icon: Icons.refresh_rounded,
-                    variant: LgButtonVariant.secondary,
-                    onPressed: vm.loadDashboard,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      LgButton(
+                        label: 'Làm mới',
+                        icon: Icons.refresh_rounded,
+                        variant: LgButtonVariant.secondary,
+                        onPressed: vm.loadDashboard,
+                      ),
+                      const SizedBox(width: 8),
+                      LgButton(
+                        label: 'Tạo đơn bán',
+                        icon: Icons.add_rounded,
+                        onPressed: () => onNavigate(1),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
+
+              // Action-Required Alert Strip
+              if (expiringCount > 0 || lowStockCount > 0) ...[
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: lg.surface,
+                    borderRadius: LgRadius.cardAll,
+                    border: Border.all(color: lg.hairline),
+                  ),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.bolt_rounded,
+                            size: 16,
+                            color: lg.warningText,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Cần xử lý:',
+                            style: LgText.subhead(lg, color: lg.ink),
+                          ),
+                        ],
+                      ),
+                      if (expiringCount > 0)
+                        InkWell(
+                          onTap: () => onNavigate(5),
+                          borderRadius: LgRadius.controlAll,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: lg.danger.withValues(alpha: 0.1),
+                              borderRadius: LgRadius.controlAll,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '$expiringCount lô sắp hết hạn',
+                                  style: LgText.caption(
+                                    lg,
+                                    color: lg.dangerText,
+                                    weight: FontWeight.w500,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 13,
+                                  color: lg.dangerText,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (lowStockCount > 0)
+                        InkWell(
+                          onTap: () => onNavigate(5),
+                          borderRadius: LgRadius.controlAll,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: lg.warning.withValues(alpha: 0.12),
+                              borderRadius: LgRadius.controlAll,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '$lowStockCount thuốc tồn kho thấp',
+                                  style: LgText.caption(
+                                    lg,
+                                    color: lg.warningText,
+                                    weight: FontWeight.w500,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 13,
+                                  color: lg.warningText,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
 
               // KPI Row
               Wrap(
@@ -418,8 +869,8 @@ class _DashboardTab extends StatelessWidget {
                       label: 'Doanh thu hôm nay',
                       value: (data?.summary.todayRevenue ?? 0).toVnd(),
                       icon: Icons.payments_outlined,
-                      hint: 'Tổng hợp từ Sales Service',
-                      onTap: () => onNavigate(7),
+                      hint: isManager ? 'Xem báo cáo →' : 'Tổng hợp hôm nay',
+                      onTap: isManager ? () => onNavigate(8) : null,
                     ),
                   ),
                   SizedBox(
@@ -428,7 +879,8 @@ class _DashboardTab extends StatelessWidget {
                       label: 'Đơn bán hôm nay',
                       value: '${data?.summary.todayOrders ?? 0}',
                       icon: Icons.receipt_long_outlined,
-                      hint: 'Xem lịch sử đơn bán',
+                      hint:
+                          'Tháng: ${(data?.summary.monthRevenue ?? 0).toVnd()} →',
                       onTap: () => onNavigate(1),
                     ),
                   ),
@@ -436,78 +888,78 @@ class _DashboardTab extends StatelessWidget {
                     width: kpiWidth,
                     child: LgMetric(
                       label: 'Lô sắp hết hạn',
-                      value: '${data?.summary.expiringSoonCount ?? 0}',
-                      badgeLabel: (data?.summary.expiringSoonCount ?? 0) > 0
-                          ? 'Cần kiểm tra'
-                          : 'Ổn định',
-                      badgeTone: (data?.summary.expiringSoonCount ?? 0) > 0
-                          ? LgTone.warning
-                          : LgTone.success,
-                      icon: Icons.event_busy_outlined,
-                      hint: 'Trong 90 ngày tới',
-                      onTap: () => onNavigate(4),
+                      value: '$expiringCount',
+                      badgeLabel: expiringCount > 0 ? 'Cần kiểm tra' : 'Ổn định',
+                      badgeTone:
+                          expiringCount > 0 ? LgTone.warning : LgTone.success,
+                      icon: Icons.warning_amber_rounded,
+                      hint: expiringCount > 0
+                          ? 'Cần kiểm tra FEFO →'
+                          : 'Ổn định →',
+                      onTap: () => onNavigate(5),
                     ),
                   ),
                   SizedBox(
                     width: kpiWidth,
                     child: LgMetric(
                       label: 'Thuốc tồn kho thấp',
-                      value: '${data?.summary.lowStockCount ?? 0}',
-                      badgeLabel: (data?.summary.lowStockCount ?? 0) > 0
-                          ? 'Sắp hết'
-                          : 'Đủ hàng',
-                      badgeTone: (data?.summary.lowStockCount ?? 0) > 0
-                          ? LgTone.danger
-                          : LgTone.success,
+                      value: '$lowStockCount',
+                      badgeLabel: lowStockCount > 0 ? 'Sắp hết' : 'Đủ hàng',
+                      badgeTone:
+                          lowStockCount > 0 ? LgTone.danger : LgTone.success,
                       icon: Icons.inventory_2_outlined,
-                      hint: 'Dưới ngưỡng 50 đơn vị',
-                      onTap: () => onNavigate(4),
+                      hint: lowStockCount > 0
+                          ? 'Dưới 50 đơn vị →'
+                          : 'Đủ hàng →',
+                      onTap: () => onNavigate(5),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 16),
 
-              // Quick Actions Card
+              // Quick Actions Bar
               LgCard(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 child: Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text('Thao tác nhanh', style: LgText.subhead(lg)),
+                    Text('Lối tắt vận hành', style: LgText.subhead(lg)),
                     const SizedBox(width: 4),
                     LgButton(
                       label: 'Bán hàng (POS)',
-                      icon: Icons.point_of_sale_outlined,
+                      icon: Icons.add_shopping_cart_outlined,
                       variant: LgButtonVariant.secondary,
                       onPressed: () => onNavigate(1),
                     ),
                     LgButton(
                       label: 'Lập phiếu nhập',
-                      icon: Icons.move_to_inbox_outlined,
+                      icon: Icons.inventory_2_outlined,
+                      variant: LgButtonVariant.secondary,
+                      onPressed: () => onNavigate(4),
+                    ),
+                    LgButton(
+                      label: 'Kho & Danh mục thuốc',
+                      icon: Icons.science_outlined,
                       variant: LgButtonVariant.secondary,
                       onPressed: () => onNavigate(3),
                     ),
                     LgButton(
-                      label: 'Danh mục thuốc',
-                      icon: Icons.medication_outlined,
-                      variant: LgButtonVariant.secondary,
-                      onPressed: () => onNavigate(2),
-                    ),
-                    LgButton(
                       label: 'Nhà cung cấp',
-                      icon: Icons.local_shipping_outlined,
+                      icon: Icons.domain_outlined,
                       variant: LgButtonVariant.secondary,
-                      onPressed: () => onNavigate(5),
+                      onPressed: () => onNavigate(6),
                     ),
-                    LgButton(
-                      label: 'Xem báo cáo',
-                      icon: Icons.bar_chart_outlined,
-                      variant: LgButtonVariant.secondary,
-                      onPressed: () => onNavigate(7),
-                    ),
+                    if (isManager)
+                      LgButton(
+                        label: 'Xem báo cáo',
+                        icon: Icons.analytics_outlined,
+                        variant: LgButtonVariant.secondary,
+                        onPressed: () => onNavigate(8),
+                      ),
                   ],
                 ),
               ),
@@ -529,8 +981,8 @@ class _DashboardTab extends StatelessWidget {
                     Expanded(
                       flex: 1,
                       child: _AlertsCard(
-                        data: data,
-                        onViewAll: () => onNavigate(4),
+                        expiring: data?.expiringAlerts ?? const [],
+                        onViewAll: () => onNavigate(5),
                       ),
                     ),
                   ],
@@ -542,8 +994,8 @@ class _DashboardTab extends StatelessWidget {
                 ),
                 SizedBox(height: gap),
                 _AlertsCard(
-                  data: data,
-                  onViewAll: () => onNavigate(4),
+                  expiring: data?.expiringAlerts ?? const [],
+                  onViewAll: () => onNavigate(5),
                 ),
               ],
             ],
@@ -583,7 +1035,7 @@ class _RecentSalesCard extends StatelessWidget {
             ),
           ),
           LgDataTable<SaleModel>(
-            minWidth: 500,
+            minWidth: 620,
             rows: sales.take(5).toList(),
             onRowTap: (_) => onViewAll(),
             emptyWidget: Padding(
@@ -597,7 +1049,7 @@ class _RecentSalesCard extends StatelessWidget {
             columns: [
               LgTableColumn(
                 header: 'Mã Đơn',
-                width: 96,
+                width: 90,
                 cell: (_, s) => Text(
                   '#${s.id}',
                   style: LgText.tabular(lg, weight: FontWeight.w600),
@@ -613,13 +1065,13 @@ class _RecentSalesCard extends StatelessWidget {
               ),
               LgTableColumn(
                 header: 'Trạng Thái',
-                width: 120,
+                width: 118,
                 cell: (_, s) => LgBadge(
                   label: s.status == 'COMPLETED'
                       ? 'Hoàn tất'
                       : s.status == 'CANCELLED'
                           ? 'Đã hủy'
-                          : 'Chờ thu tiền',
+                          : 'Chờ xử lý',
                   tone: s.status == 'COMPLETED'
                       ? LgTone.success
                       : s.status == 'CANCELLED'
@@ -628,8 +1080,22 @@ class _RecentSalesCard extends StatelessWidget {
                 ),
               ),
               LgTableColumn(
+                header: 'Thanh Toán',
+                width: 112,
+                cell: (_, s) => LgBadge(
+                  label: s.paymentStatus == 'PAID'
+                      ? 'Đã trả'
+                      : s.paymentStatus == 'REFUNDED'
+                          ? 'Hoàn tiền'
+                          : 'Chưa trả',
+                  tone: s.paymentStatus == 'PAID'
+                      ? LgTone.success
+                      : LgTone.neutral,
+                ),
+              ),
+              LgTableColumn(
                 header: 'Tổng Tiền',
-                width: 130,
+                width: 125,
                 align: TextAlign.end,
                 cell: (_, s) => Text(
                   s.totalPrice.toVnd(),
@@ -645,15 +1111,14 @@ class _RecentSalesCard extends StatelessWidget {
 }
 
 class _AlertsCard extends StatelessWidget {
-  final dynamic data;
+  final List expiring;
   final VoidCallback onViewAll;
 
-  const _AlertsCard({required this.data, required this.onViewAll});
+  const _AlertsCard({required this.expiring, required this.onViewAll});
 
   @override
   Widget build(BuildContext context) {
     final lg = LgColors.of(context);
-    final expiring = (data?.expiringAlerts as List?) ?? const [];
 
     return LgCard(
       child: Column(
@@ -663,7 +1128,7 @@ class _AlertsCard extends StatelessWidget {
             title: 'Cảnh báo hạn dùng',
             caption: 'Ưu tiên xử lý FEFO',
             action: LgButton(
-              label: 'Chi tiết',
+              label: 'Xem tất cả (${expiring.length})',
               variant: LgButtonVariant.ghost,
               size: LgButtonSize.xs,
               onPressed: onViewAll,
@@ -671,48 +1136,57 @@ class _AlertsCard extends StatelessWidget {
           ),
           if (expiring.isEmpty)
             Text(
-              'Không có lô thuốc sắp hết hạn trong 90 ngày.',
+              'Không có lô thuốc sắp hết hạn trong 90 ngày tới.',
               style: LgText.callout(lg),
             )
           else
-            for (int i = 0; i < expiring.take(4).length; i++) ...[
-              Builder(builder: (_) {
-                final b = expiring[i];
-                final isDanger = b.daysUntilExpiry <= 30;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              b.medicineName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: LgText.headline(lg),
+            for (int i = 0; i < expiring.take(5).length; i++) ...[
+              Builder(
+                builder: (_) {
+                  final b = expiring[i];
+                  final isExpired = b.daysUntilExpiry <= 0;
+                  final isDanger = b.daysUntilExpiry <= 30;
+                  return InkWell(
+                    onTap: onViewAll,
+                    borderRadius: LgRadius.controlAll,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  b.medicineName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: LgText.headline(lg),
+                                ),
+                                Text(
+                                  'Lô ${b.batchNumber} · Tồn ${b.quantity} ${b.baseUnit}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: LgText.subhead(lg),
+                                ),
+                              ],
                             ),
-                            Text(
-                              'Lô ${b.batchNumber} • Tồn ${b.quantity} ${b.baseUnit}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: LgText.subhead(lg),
-                            ),
-                          ],
-                        ),
+                          ),
+                          const SizedBox(width: 8),
+                          LgBadge(
+                            label: isExpired
+                                ? 'Hết hạn'
+                                : '${b.daysUntilExpiry} ngày',
+                            tone: isDanger ? LgTone.danger : LgTone.warning,
+                            tabular: true,
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      LgBadge(
-                        label: '${b.daysUntilExpiry} ngày',
-                        tone: isDanger ? LgTone.danger : LgTone.warning,
-                        tabular: true,
-                      ),
-                    ],
-                  ),
-                );
-              }),
-              if (i < expiring.take(4).length - 1)
+                    ),
+                  );
+                },
+              ),
+              if (i < expiring.take(5).length - 1)
                 Divider(height: 1, color: lg.hairline),
             ],
         ],

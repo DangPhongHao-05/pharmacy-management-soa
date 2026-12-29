@@ -1,8 +1,20 @@
 import 'package:flutter/foundation.dart';
+
 import '../../../data/repositories/core_repository.dart';
 import '../../../data/repositories/sales_repository.dart';
+import '../../../models/customer_model.dart';
 import '../../../models/medicine_model.dart';
 import '../../../models/sale_model.dart';
+import '../../auth/repositories/auth_repository.dart';
+
+enum CustomerLookupStatus { idle, loading, found, notFound }
+
+class SalePaymentResult {
+  final String? error;
+  final LoyaltyAwardSummaryModel? loyalty;
+
+  const SalePaymentResult({this.error, this.loyalty});
+}
 
 class CartItem {
   final MedicineStockSummaryModel medicine;
@@ -49,10 +61,13 @@ class CartItem {
 class SalesViewModel extends ChangeNotifier {
   final SalesRepository _salesRepository;
   final CoreRepository _coreRepository;
+  final AuthRepository? _authRepository;
 
   static const int pageSize = 20;
 
   List<MedicineStockSummaryModel> _medicines = [];
+  Map<int, double> _priceMap = {};
+  Map<int, String> _staffMap = {};
   List<SaleModel> _salesHistory = [];
   int _totalSales = 0;
   int _offset = 0;
@@ -63,14 +78,22 @@ class SalesViewModel extends ChangeNotifier {
 
   final List<CartItem> _cart = [];
   double _discountAmount = 0;
+  CustomerLoyaltyModel? _matchedCustomer;
+  CustomerLookupStatus _customerLookupStatus = CustomerLookupStatus.idle;
   bool _isLoading = false;
   bool _isHistoryLoading = false;
   bool _isSubmitting = false;
   String? _errorMessage;
 
-  SalesViewModel(this._salesRepository, this._coreRepository);
+  SalesViewModel(
+    this._salesRepository,
+    this._coreRepository, [
+    this._authRepository,
+  ]);
 
   List<MedicineStockSummaryModel> get medicines => _medicines;
+  Map<int, double> get priceMap => _priceMap;
+  Map<int, String> get staffMap => _staffMap;
   List<SaleModel> get salesHistory => _salesHistory;
   int get totalSales => _totalSales;
   int get offset => _offset;
@@ -83,6 +106,8 @@ class SalesViewModel extends ChangeNotifier {
 
   List<CartItem> get cart => List.unmodifiable(_cart);
   double get discountAmount => _discountAmount;
+  CustomerLoyaltyModel? get matchedCustomer => _matchedCustomer;
+  CustomerLookupStatus get customerLookupStatus => _customerLookupStatus;
   bool get isLoading => _isLoading;
   bool get isHistoryLoading => _isHistoryLoading;
   bool get isSubmitting => _isSubmitting;
@@ -91,18 +116,88 @@ class SalesViewModel extends ChangeNotifier {
   double get subtotal => _cart.fold(0, (sum, item) => sum + item.lineTotal);
   double get total => (subtotal - _discountAmount).clamp(0, double.infinity);
 
-  Future<void> loadInitial() async {
+  Future<void> loadInitial({bool isManager = false}) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
     try {
-      _medicines = await _coreRepository.getStocks();
-      await _fetchHistory();
+      await Future.wait([
+        _fetchCatalog(),
+        _fetchHistory(),
+        if (isManager) _fetchStaffMap(),
+      ]);
     } catch (e) {
       _errorMessage = 'Không thể tải dữ liệu bán hàng: $e';
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  Future<void> loadCatalog() async {
+    try {
+      await _fetchCatalog();
+      notifyListeners();
+    } catch (_) {
+      // Keep existing catalog on transient error
+    }
+  }
+
+  Future<void> _fetchCatalog() async {
+    final results = await Future.wait([
+      _coreRepository.getStocks(),
+      _coreRepository.getMedicines().catchError((_) => <MedicineCatalogModel>[]),
+    ]);
+    final stocks = results[0] as List<MedicineStockSummaryModel>;
+    final catalog = results[1] as List<MedicineCatalogModel>;
+    final pMap = <int, double>{};
+    final imgMap = <int, String?>{};
+    for (final m in catalog) {
+      pMap[m.id] = m.salePrice;
+      imgMap[m.id] = m.imageUrl;
+    }
+    _priceMap = pMap;
+    _medicines = stocks.map((s) {
+      final price = pMap[s.medicineId] ?? s.salePrice;
+      final img = s.imageUrl ?? imgMap[s.medicineId];
+      return MedicineStockSummaryModel(
+        medicineId: s.medicineId,
+        categoryId: s.categoryId,
+        medicineName: s.medicineName,
+        baseUnit: s.baseUnit,
+        status: s.status,
+        imageUrl: img,
+        totalQuantity: s.totalQuantity,
+        availableQuantity: s.availableQuantity,
+        expiredQuantity: s.expiredQuantity,
+        activeIngredient: s.activeIngredient,
+        manufacturer: s.manufacturer,
+        categoryName: s.categoryName,
+        salePrice: price > 0 ? price : 5000,
+        units: s.units,
+      );
+    }).toList();
+  }
+
+  Future<void> loadStaffMap() async {
+    await _fetchStaffMap();
+    notifyListeners();
+  }
+
+  Future<void> _fetchStaffMap() async {
+    final authRepo = _authRepository;
+    if (authRepo == null) return;
+    try {
+      final users = await authRepo.getUsers();
+      final map = <int, String>{};
+      for (final u in users) {
+        if (u.id > 0) {
+          map[u.id] = u.fullName.trim().isNotEmpty ? u.fullName.trim() : u.username;
+        }
+      }
+      _staffMap = map;
+    } catch (_) {
+      // Non-blocking if staff directory fails
     }
   }
 
@@ -172,6 +267,59 @@ class SalesViewModel extends ChangeNotifier {
     loadHistory();
   }
 
+  Future<String?> lookupCustomerByPhone(String rawPhone) async {
+    final trimmed = rawPhone.trim();
+    if (trimmed.isEmpty) {
+      _matchedCustomer = null;
+      _customerLookupStatus = CustomerLookupStatus.idle;
+      notifyListeners();
+      return null;
+    }
+    _customerLookupStatus = CustomerLookupStatus.loading;
+    notifyListeners();
+    try {
+      final res = await _salesRepository.listCustomers(phone: trimmed, limit: 1);
+      if (res.items.isNotEmpty) {
+        _matchedCustomer = res.items.first;
+        _customerLookupStatus = CustomerLookupStatus.found;
+        notifyListeners();
+        return _matchedCustomer!.fullName;
+      } else {
+        _matchedCustomer = null;
+        _customerLookupStatus = CustomerLookupStatus.notFound;
+        notifyListeners();
+        return null;
+      }
+    } catch (_) {
+      _matchedCustomer = null;
+      _customerLookupStatus = CustomerLookupStatus.idle;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  void resetCustomerState() {
+    _matchedCustomer = null;
+    _customerLookupStatus = CustomerLookupStatus.idle;
+    notifyListeners();
+  }
+
+  void clearCustomerLookupIfEdited() {
+    if (_customerLookupStatus != CustomerLookupStatus.idle ||
+        _matchedCustomer != null) {
+      _matchedCustomer = null;
+      _customerLookupStatus = CustomerLookupStatus.idle;
+      notifyListeners();
+    }
+  }
+
+  void markMatchedCustomerZaloLinked(String customerId) {
+    if (_matchedCustomer != null && _matchedCustomer!.id == customerId) {
+      _matchedCustomer = _matchedCustomer!.copyWith(zaloLinked: true);
+      notifyListeners();
+    }
+  }
+
   Future<List<BatchDetailModel>> getAvailableBatches(int medicineId) async {
     final all =
         await _coreRepository.getMedicineBatches(medicineId, onlyInStock: true);
@@ -236,17 +384,29 @@ class SalesViewModel extends ChangeNotifier {
   void clearCart() {
     _cart.clear();
     _discountAmount = 0;
+    _matchedCustomer = null;
+    _customerLookupStatus = CustomerLookupStatus.idle;
     notifyListeners();
   }
 
-  Future<SaleModel?> submitSale() async {
+  Future<SaleModel?> submitSale({
+    String? customerPhone,
+    String? customerName,
+  }) async {
     if (_cart.isEmpty) return null;
     _isSubmitting = true;
     notifyListeners();
     try {
+      final trimmedPhone = customerPhone?.trim() ?? '';
+      final trimmedName = customerName?.trim() ?? '';
       final created = await _salesRepository.createSale(
         items: _cart.map((e) => e.toApiJson()).toList(),
         discountAmount: _discountAmount,
+        customerPhone: trimmedPhone.isNotEmpty ? trimmedPhone : null,
+        customerName:
+            trimmedPhone.isNotEmpty && _matchedCustomer == null && trimmedName.isNotEmpty
+                ? trimmedName
+                : null,
       );
       clearCart();
       _offset = 0;
@@ -266,7 +426,7 @@ class SalesViewModel extends ChangeNotifier {
     return _salesRepository.getSalePayments(saleId);
   }
 
-  Future<String?> paySale({
+  Future<SalePaymentResult> paySale({
     required int saleId,
     required String method,
     required double amount,
@@ -274,18 +434,24 @@ class SalesViewModel extends ChangeNotifier {
     double? cashReceived,
   }) async {
     try {
-      await _salesRepository.createPayment(
+      final res = await _salesRepository.createPayment(
         saleId: saleId,
         method: method,
         amount: amount,
         transactionReference: transactionReference,
         cashReceived: cashReceived,
       );
-      await _fetchHistory();
+      LoyaltyAwardSummaryModel? loyalty;
+      if (res['loyalty'] is Map<String, dynamic>) {
+        loyalty = LoyaltyAwardSummaryModel.fromJson(
+          res['loyalty'] as Map<String, dynamic>,
+        );
+      }
+      await Future.wait([_fetchHistory(), _fetchCatalog()]);
       notifyListeners();
-      return null;
+      return SalePaymentResult(loyalty: loyalty);
     } catch (e) {
-      return 'Lỗi thanh toán: $e';
+      return SalePaymentResult(error: 'Lỗi thanh toán: $e');
     }
   }
 
@@ -325,8 +491,8 @@ class SalesViewModel extends ChangeNotifier {
       orderCode: orderCode,
     );
     final payment = res['payment'] as Map<String, dynamic>?;
-    if (payment?['paymentStatus'] == 'PAID') {
-      await _fetchHistory();
+    if (payment?['paymentStatus'] == 'PAID' || res['status'] == 'PAID') {
+      await Future.wait([_fetchHistory(), _fetchCatalog()]);
       notifyListeners();
     }
     return res;

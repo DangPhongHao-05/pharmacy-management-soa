@@ -1,3 +1,5 @@
+import '../utils/role_utils.dart';
+
 class UserModel {
   final int id;
   final String username;
@@ -26,6 +28,11 @@ class UserModel {
   });
 
   bool get isActive => status.toUpperCase() == 'ACTIVE';
+  bool get isManager => isManagerRole(role);
+  bool get isOAuth =>
+      provider != null &&
+      provider!.isNotEmpty &&
+      provider!.toUpperCase() != 'INTERNAL';
 
   String get effectiveName {
     if (displayName != null && displayName!.trim().isNotEmpty) {

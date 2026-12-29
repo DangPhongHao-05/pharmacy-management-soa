@@ -9,8 +9,10 @@ import '../../../models/inventory_alert_model.dart';
 import '../../../models/medicine_model.dart';
 import '../../../shared/extensions/context_extensions.dart';
 import '../../../shared/extensions/format_extensions.dart';
+import '../../../shared/utils/image_utils.dart';
 import '../../../shared/widgets/empty_state_widget.dart';
 import '../../../shared/widgets/lg/lg_widgets.dart';
+import '../../auth/viewmodels/auth_viewmodel.dart';
 import '../viewmodels/medicines_viewmodel.dart';
 
 class MedicinesView extends StatefulWidget {
@@ -64,70 +66,172 @@ class _MedicinesViewState extends State<MedicinesView> {
     final priceCtrl = TextEditingController(
       text: existing != null ? existing.salePrice.toInt().toString() : '5000',
     );
+    String imageUrl = existing?.imageUrl ?? '';
+    bool imageBusy = false;
+    final imageUrlCtrl = TextEditingController(
+      text: imageUrl.startsWith('data:image/') ? '' : imageUrl,
+    );
     final formKey = GlobalKey<FormState>();
 
     await showLgModal(
       context: context,
       title: existing == null ? 'Thêm thuốc mới' : 'Cập nhật thông tin thuốc',
       icon: Icons.medication_outlined,
-      maxWidth: 460,
+      maxWidth: 480,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              DropdownButtonFormField<int>(
-                initialValue: vm.categories.any((c) => c.id == categoryId)
-                    ? categoryId
-                    : vm.categories.first.id,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Danh mục thuốc'),
-                items: vm.categories
-                    .map(
-                      (c) => DropdownMenuItem(
-                        value: c.id,
-                        child: Text(c.name, overflow: TextOverflow.ellipsis),
+        builder: (ctx, setLocal) {
+          final lg = LgColors.of(ctx);
+          return Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<int>(
+                  initialValue: vm.categories.any((c) => c.id == categoryId)
+                      ? categoryId
+                      : vm.categories.first.id,
+                  isExpanded: true,
+                  decoration:
+                      const InputDecoration(labelText: 'Danh mục thuốc'),
+                  items: vm.categories
+                      .map(
+                        (c) => DropdownMenuItem(
+                          value: c.id,
+                          child: Text(c.name, overflow: TextOverflow.ellipsis),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setLocal(() => categoryId = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                CustomTextField(
+                  controller: nameCtrl,
+                  label: 'Tên thuốc *',
+                  hint: 'vd: Paracetamol 500mg',
+                  validator: Validators.requiredField,
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: CustomTextField(
+                        controller: baseUnitCtrl,
+                        label: 'Đơn vị gốc *',
+                        hint: 'Viên / Chai / Gói',
+                        validator: Validators.requiredField,
                       ),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setLocal(() => categoryId = v);
-                },
-              ),
-              const SizedBox(height: 12),
-              CustomTextField(
-                controller: nameCtrl,
-                label: 'Tên thuốc *',
-                hint: 'vd: Paracetamol 500mg',
-                validator: Validators.requiredField,
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: CustomTextField(
-                      controller: baseUnitCtrl,
-                      label: 'Đơn vị gốc *',
-                      hint: 'Viên / Chai / Gói',
-                      validator: Validators.requiredField,
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: CustomTextField(
-                      controller: priceCtrl,
-                      label: 'Giá bán (đ) *',
-                      keyboardType: TextInputType.number,
-                      validator: Validators.positiveInt,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: CustomTextField(
+                        controller: priceCtrl,
+                        label: 'Giá bán (đ) *',
+                        keyboardType: TextInputType.number,
+                        validator: Validators.positiveInt,
+                      ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: lg.canvasSubtle,
+                    borderRadius: LgRadius.controlAll,
+                    border: Border.all(color: lg.hairline),
                   ),
-                ],
-              ),
-            ],
-          ),
-        ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Ảnh sản phẩm',
+                        style: LgText.caption(
+                          lg,
+                          color: lg.ink,
+                          weight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          LgMedicineImage(imageUrl: imageUrl, size: 64),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                LgButton(
+                                  label: imageBusy
+                                      ? 'Đang xử lý…'
+                                      : 'Chọn ảnh từ máy',
+                                  icon: Icons.upload_outlined,
+                                  variant: LgButtonVariant.secondary,
+                                  loading: imageBusy,
+                                  onPressed: () async {
+                                    setLocal(() => imageBusy = true);
+                                    try {
+                                      final dataUrl =
+                                          await pickAndCompressImageAsDataUrl();
+                                      if (dataUrl != null) {
+                                        setLocal(() {
+                                          imageUrl = dataUrl;
+                                          imageUrlCtrl.clear();
+                                        });
+                                      }
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        context.showSnack(
+                                          'Không thể tải ảnh lên: $e',
+                                          isError: true,
+                                        );
+                                      }
+                                    } finally {
+                                      if (ctx.mounted) {
+                                        setLocal(() => imageBusy = false);
+                                      }
+                                    }
+                                  },
+                                ),
+                                if (imageUrl.isNotEmpty)
+                                  LgButton(
+                                    label: 'Xóa ảnh',
+                                    variant: LgButtonVariant.dangerGhost,
+                                    size: LgButtonSize.xs,
+                                    onPressed: () => setLocal(() {
+                                      imageUrl = '';
+                                      imageUrlCtrl.clear();
+                                    }),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      CustomTextField(
+                        controller: imageUrlCtrl,
+                        label: 'Hoặc dán link ảnh (https://...)',
+                        hint: 'https://example.com/thuoc.jpg',
+                        onChanged: (v) => setLocal(() => imageUrl = v.trim()),
+                      ),
+                      if (imageUrl.startsWith('data:image/')) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Đã chọn ảnh tải từ máy tính (đã tự động nén tối ưu).',
+                          style: LgText.caption(lg),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
       ),
       footerBuilder: (ctx) => [
         LgButton(
@@ -137,7 +241,6 @@ class _MedicinesViewState extends State<MedicinesView> {
         ),
         LgButton(
           label: existing == null ? 'Thêm thuốc' : 'Lưu thay đổi',
-          variant: LgButtonVariant.accent,
           onPressed: () async {
             if (!formKey.currentState!.validate()) return;
             final err = await vm.saveMedicine(
@@ -146,6 +249,7 @@ class _MedicinesViewState extends State<MedicinesView> {
               name: nameCtrl.text.trim(),
               baseUnit: baseUnitCtrl.text.trim(),
               salePrice: int.parse(priceCtrl.text.trim()),
+              imageUrl: imageUrl.trim().isEmpty ? null : imageUrl.trim(),
             );
             if (ctx.mounted) Navigator.pop(ctx);
             if (context.mounted) {
@@ -246,6 +350,7 @@ class _MedicinesViewState extends State<MedicinesView> {
   Future<void> _showBatchesModal(
     BuildContext context,
     MedicineStockSummaryModel medicine,
+    bool isManager,
   ) async {
     final vm = context.read<MedicinesViewModel>();
     final lg = LgColors.of(context);
@@ -337,15 +442,16 @@ class _MedicinesViewState extends State<MedicinesView> {
                                 ],
                               ),
                             ),
-                            LgButton(
-                              label: 'Điều chỉnh',
-                              size: LgButtonSize.xs,
-                              variant: LgButtonVariant.secondary,
-                              onPressed: () {
-                                Navigator.pop(ctx);
-                                _showAdjustModal(context, medicine, list[i]);
-                              },
-                            ),
+                            if (isManager)
+                              LgButton(
+                                label: 'Điều chỉnh',
+                                size: LgButtonSize.xs,
+                                variant: LgButtonVariant.secondary,
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  _showAdjustModal(context, medicine, list[i]);
+                                },
+                              ),
                           ],
                         ),
                       ),
@@ -465,6 +571,7 @@ class _MedicinesViewState extends State<MedicinesView> {
   Future<void> _showUnitConversionsModal(
     BuildContext context,
     MedicineStockSummaryModel medicine,
+    bool isManager,
   ) async {
     final vm = context.read<MedicinesViewModel>();
     final lg = LgColors.of(context);
@@ -519,29 +626,32 @@ class _MedicinesViewState extends State<MedicinesView> {
                               '1 ${units[i].unitName} = ${units[i].conversionToBase} ${medicine.baseUnit}',
                               style: LgText.subhead(lg),
                             ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  icon: Icon(Icons.edit_outlined,
-                                      size: 16, color: lg.ink2),
-                                  onPressed: () => setLocal(() {
-                                    editingId = units[i].id;
-                                    unitNameCtrl.text = units[i].unitName;
-                                    factorCtrl.text =
-                                        '${units[i].conversionToBase}';
-                                  }),
-                                ),
-                                IconButton(
-                                  icon: Icon(Icons.delete_outline_rounded,
-                                      size: 16, color: lg.dangerText),
-                                  onPressed: () async {
-                                    await vm.deleteUnitConversion(units[i].id);
-                                    setLocal(() {});
-                                  },
-                                ),
-                              ],
-                            ),
+                            trailing: isManager
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        icon: Icon(Icons.edit_outlined,
+                                            size: 16, color: lg.ink2),
+                                        onPressed: () => setLocal(() {
+                                          editingId = units[i].id;
+                                          unitNameCtrl.text = units[i].unitName;
+                                          factorCtrl.text =
+                                              '${units[i].conversionToBase}';
+                                        }),
+                                      ),
+                                      IconButton(
+                                        icon: Icon(Icons.delete_outline_rounded,
+                                            size: 16, color: lg.dangerText),
+                                        onPressed: () async {
+                                          await vm.deleteUnitConversion(
+                                              units[i].id);
+                                          setLocal(() {});
+                                        },
+                                      ),
+                                    ],
+                                  )
+                                : null,
                           ),
                           if (i < units.length - 1)
                             Divider(height: 1, color: lg.hairline),
@@ -549,57 +659,59 @@ class _MedicinesViewState extends State<MedicinesView> {
                       ],
                     ),
                   ),
-                Text(
-                  editingId == null
-                      ? 'Thêm đơn vị mới'
-                      : 'Cập nhật đơn vị quy đổi',
-                  style: LgText.headline(lg),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 2,
-                      child: CustomTextField(
-                        controller: unitNameCtrl,
-                        label: 'Tên đơn vị',
-                        hint: 'Vỉ / Hộp',
+                if (isManager) ...[
+                  Text(
+                    editingId == null
+                        ? 'Thêm đơn vị mới'
+                        : 'Cập nhật đơn vị quy đổi',
+                    style: LgText.headline(lg),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: CustomTextField(
+                          controller: unitNameCtrl,
+                          label: 'Tên đơn vị',
+                          hint: 'Vỉ / Hộp',
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: CustomTextField(
-                        controller: factorCtrl,
-                        label: 'Hệ số',
-                        keyboardType: TextInputType.number,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: CustomTextField(
+                          controller: factorCtrl,
+                          label: 'Hệ số',
+                          keyboardType: TextInputType.number,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    LgButton(
-                      label: editingId == null ? 'Thêm' : 'Lưu',
-                      variant: LgButtonVariant.accent,
-                      onPressed: () async {
-                        final name = unitNameCtrl.text.trim();
-                        final factor = int.tryParse(factorCtrl.text.trim()) ?? 0;
-                        if (name.isEmpty || factor <= 0) return;
-                        final err = await vm.saveUnitConversion(
-                          id: editingId,
-                          medicineId: medicine.medicineId,
-                          unitName: name,
-                          factor: factor,
-                        );
-                        if (err != null && context.mounted) {
-                          context.showSnack(err, isError: true);
-                          return;
-                        }
-                        unitNameCtrl.clear();
-                        factorCtrl.text = '10';
-                        editingId = null;
-                        setLocal(() {});
-                      },
-                    ),
-                  ],
-                ),
+                      const SizedBox(width: 10),
+                      LgButton(
+                        label: editingId == null ? 'Thêm' : 'Lưu',
+                        onPressed: () async {
+                          final name = unitNameCtrl.text.trim();
+                          final factor =
+                              int.tryParse(factorCtrl.text.trim()) ?? 0;
+                          if (name.isEmpty || factor <= 0) return;
+                          final err = await vm.saveUnitConversion(
+                            id: editingId,
+                            medicineId: medicine.medicineId,
+                            unitName: name,
+                            factor: factor,
+                          );
+                          if (err != null && context.mounted) {
+                            context.showSnack(err, isError: true);
+                            return;
+                          }
+                          unitNameCtrl.clear();
+                          factorCtrl.text = '10';
+                          editingId = null;
+                          setLocal(() {});
+                        },
+                      ),
+                    ],
+                  ),
+                ],
                 if (units.isNotEmpty) ...[
                   Divider(height: 24, color: lg.hairline),
                   Text('Công cụ tính quy đổi nhanh', style: LgText.headline(lg)),
@@ -666,6 +778,7 @@ class _MedicinesViewState extends State<MedicinesView> {
   Widget build(BuildContext context) {
     final lg = LgColors.of(context);
     final vm = context.watch<MedicinesViewModel>();
+    final isManager = context.watch<AuthViewModel>().isManager;
     final pad = LgSpacing.pagePad(context);
 
     if (vm.isLoading && vm.stocks.isEmpty && vm.categories.isEmpty) {
@@ -714,20 +827,18 @@ class _MedicinesViewState extends State<MedicinesView> {
                     variant: LgButtonVariant.secondary,
                     onPressed: vm.loadInitial,
                   ),
-                  if (_tab == 0) ...[
+                  if (isManager && _tab == 0) ...[
                     const SizedBox(width: 8),
                     LgButton(
                       label: 'Thêm thuốc',
                       icon: Icons.add_rounded,
-                      variant: LgButtonVariant.accent,
                       onPressed: () => _showMedicineFormModal(context),
                     ),
-                  ] else if (_tab == 1) ...[
+                  ] else if (isManager && _tab == 1) ...[
                     const SizedBox(width: 8),
                     LgButton(
                       label: 'Thêm danh mục',
                       icon: Icons.add_rounded,
-                      variant: LgButtonVariant.accent,
                       onPressed: () => _showCategoryModal(context),
                     ),
                   ],
@@ -738,8 +849,8 @@ class _MedicinesViewState extends State<MedicinesView> {
           const SizedBox(height: 16),
           Expanded(
             child: switch (_tab) {
-              0 => _buildMedicinesTab(context, vm, lg),
-              1 => _buildCategoriesTab(context, vm, lg),
+              0 => _buildMedicinesTab(context, vm, lg, isManager),
+              1 => _buildCategoriesTab(context, vm, lg, isManager),
               _ => _buildMovementsTab(context, vm, lg),
             },
           ),
@@ -752,6 +863,7 @@ class _MedicinesViewState extends State<MedicinesView> {
     BuildContext context,
     MedicinesViewModel vm,
     LgColors lg,
+    bool isManager,
   ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -836,14 +948,29 @@ class _MedicinesViewState extends State<MedicinesView> {
                   LgTableColumn(
                     header: 'Thuốc',
                     flex: 3,
-                    cell: (_, m) => Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
+                    cell: (_, m) => Row(
                       children: [
-                        Text(m.medicineName, style: LgText.headline(lg)),
-                        Text(
-                          '${m.categoryName ?? 'Chưa phân loại'} • ĐVT: ${m.baseUnit}',
-                          style: LgText.caption(lg),
+                        LgMedicineImage(imageUrl: m.imageUrl, size: 40),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                m.medicineName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: LgText.headline(lg),
+                              ),
+                              Text(
+                                '${m.categoryName ?? 'Chưa phân loại'} • ĐVT: ${m.baseUnit}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: LgText.caption(lg),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -896,7 +1023,7 @@ class _MedicinesViewState extends State<MedicinesView> {
                   ),
                   LgTableColumn(
                     header: 'Thao Tác',
-                    width: 180,
+                    width: isManager ? 180 : 100,
                     align: TextAlign.end,
                     cell: (_, m) => Row(
                       mainAxisSize: MainAxisSize.min,
@@ -906,48 +1033,52 @@ class _MedicinesViewState extends State<MedicinesView> {
                           icon: Icon(Icons.layers_outlined,
                               size: 17, color: lg.ink2),
                           visualDensity: VisualDensity.compact,
-                          onPressed: () => _showBatchesModal(context, m),
+                          onPressed: () =>
+                              _showBatchesModal(context, m, isManager),
                         ),
                         IconButton(
                           tooltip: 'Quy đổi đơn vị',
                           icon: Icon(Icons.swap_horiz_rounded,
                               size: 17, color: lg.ink2),
                           visualDensity: VisualDensity.compact,
-                          onPressed: () => _showUnitConversionsModal(context, m),
-                        ),
-                        IconButton(
-                          tooltip: 'Sửa thông tin thuốc',
-                          icon: Icon(Icons.edit_outlined,
-                              size: 17, color: lg.ink2),
-                          visualDensity: VisualDensity.compact,
                           onPressed: () =>
-                              _showMedicineFormModal(context, existing: m),
+                              _showUnitConversionsModal(context, m, isManager),
                         ),
-                        IconButton(
-                          tooltip: m.status == 'ACTIVE'
-                              ? 'Ngừng kinh doanh'
-                              : 'Mở bán lại',
-                          icon: Icon(
-                            m.status == 'ACTIVE'
-                                ? Icons.toggle_on_rounded
-                                : Icons.toggle_off_outlined,
-                            size: 20,
-                            color: m.status == 'ACTIVE'
-                                ? lg.successText
-                                : lg.ink3,
+                        if (isManager) ...[
+                          IconButton(
+                            tooltip: 'Sửa thông tin thuốc',
+                            icon: Icon(Icons.edit_outlined,
+                                size: 17, color: lg.ink2),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () =>
+                                _showMedicineFormModal(context, existing: m),
                           ),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () async {
-                            final err =
-                                await vm.toggleMedicineStatus(m.medicineId);
-                            if (context.mounted) {
-                              context.showSnack(
-                                err ?? 'Đã cập nhật trạng thái thuốc',
-                                isError: err != null,
-                              );
-                            }
-                          },
-                        ),
+                          IconButton(
+                            tooltip: m.status == 'ACTIVE'
+                                ? 'Ngừng kinh doanh'
+                                : 'Mở bán lại',
+                            icon: Icon(
+                              m.status == 'ACTIVE'
+                                  ? Icons.toggle_on_rounded
+                                  : Icons.toggle_off_outlined,
+                              size: 20,
+                              color: m.status == 'ACTIVE'
+                                  ? lg.successText
+                                  : lg.ink3,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () async {
+                              final err =
+                                  await vm.toggleMedicineStatus(m.medicineId);
+                              if (context.mounted) {
+                                context.showSnack(
+                                  err ?? 'Đã cập nhật trạng thái thuốc',
+                                  isError: err != null,
+                                );
+                              }
+                            },
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -964,6 +1095,7 @@ class _MedicinesViewState extends State<MedicinesView> {
     BuildContext context,
     MedicinesViewModel vm,
     LgColors lg,
+    bool isManager,
   ) {
     return LgCard(
       padded: false,
@@ -995,46 +1127,47 @@ class _MedicinesViewState extends State<MedicinesView> {
               flex: 2,
               cell: (_, c) => LgBadge(label: c.slug, dot: false),
             ),
-            LgTableColumn(
-              header: 'Thao Tác',
-              width: 110,
-              align: TextAlign.end,
-              cell: (_, c) => Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: 'Sửa danh mục',
-                    icon: Icon(Icons.edit_outlined, size: 17, color: lg.ink2),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => _showCategoryModal(context, existing: c),
-                  ),
-                  IconButton(
-                    tooltip: 'Xóa danh mục',
-                    icon: Icon(Icons.delete_outline_rounded,
-                        size: 17, color: lg.dangerText),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () async {
-                      final ok = await showLgConfirmDialog(
-                        context: context,
-                        title: 'Xóa danh mục "${c.name}"',
-                        message:
-                            'Hành động này không thể hoàn tác. Bạn chắc chắn muốn xóa?',
-                        confirmLabel: 'Xóa',
-                        destructive: true,
-                      );
-                      if (!ok || !context.mounted) return;
-                      final err = await vm.deleteCategory(c.id);
-                      if (context.mounted) {
-                        context.showSnack(
-                          err ?? 'Đã xóa danh mục ${c.name}',
-                          isError: err != null,
+            if (isManager)
+              LgTableColumn(
+                header: 'Thao Tác',
+                width: 110,
+                align: TextAlign.end,
+                cell: (_, c) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Sửa danh mục',
+                      icon: Icon(Icons.edit_outlined, size: 17, color: lg.ink2),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _showCategoryModal(context, existing: c),
+                    ),
+                    IconButton(
+                      tooltip: 'Xóa danh mục',
+                      icon: Icon(Icons.delete_outline_rounded,
+                          size: 17, color: lg.dangerText),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () async {
+                        final ok = await showLgConfirmDialog(
+                          context: context,
+                          title: 'Xóa danh mục "${c.name}"',
+                          message:
+                              'Hành động này không thể hoàn tác. Bạn chắc chắn muốn xóa?',
+                          confirmLabel: 'Xóa',
+                          destructive: true,
                         );
-                      }
-                    },
-                  ),
-                ],
+                        if (!ok || !context.mounted) return;
+                        final err = await vm.deleteCategory(c.id);
+                        if (context.mounted) {
+                          context.showSnack(
+                            err ?? 'Đã xóa danh mục ${c.name}',
+                            isError: err != null,
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
               ),
-            ),
           ],
         ),
       ),

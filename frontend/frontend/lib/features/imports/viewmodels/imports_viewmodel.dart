@@ -10,6 +10,8 @@ class ImportsViewModel extends ChangeNotifier {
   List<ImportReceiptModel> _receipts = [];
   List<SupplierModel> _suppliers = [];
   List<MedicineCatalogModel> _medicines = [];
+  final Map<int, List<MedicineUnitModel>> _unitsByMed = {};
+  final Set<int> _fetchedUnitIds = {};
   String? _statusFilter;
   int? _supplierFilter;
   bool _isLoading = false;
@@ -20,6 +22,7 @@ class ImportsViewModel extends ChangeNotifier {
   List<ImportReceiptModel> get receipts => _receipts;
   List<SupplierModel> get suppliers => _suppliers;
   List<MedicineCatalogModel> get medicines => _medicines;
+  Map<int, List<MedicineUnitModel>> get unitsByMed => _unitsByMed;
   String? get statusFilter => _statusFilter;
   int? get supplierFilter => _supplierFilter;
   bool get isLoading => _isLoading;
@@ -56,6 +59,22 @@ class ImportsViewModel extends ChangeNotifier {
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  Future<List<MedicineUnitModel>> loadUnitsForMedicine(int medicineId) async {
+    if (_fetchedUnitIds.contains(medicineId)) {
+      return _unitsByMed[medicineId] ?? const [];
+    }
+    _fetchedUnitIds.add(medicineId);
+    try {
+      final units = await _coreRepository.getUnitConversions(medicineId);
+      _unitsByMed[medicineId] = units;
+      notifyListeners();
+      return units;
+    } catch (_) {
+      _unitsByMed[medicineId] = const [];
+      return const [];
     }
   }
 

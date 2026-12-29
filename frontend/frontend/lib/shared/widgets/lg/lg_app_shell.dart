@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../app/theme/lg_tokens.dart';
 
 class LgNavItem {
@@ -26,38 +27,40 @@ class LgNavSection {
   const LgNavSection({this.title, required this.items});
 }
 
-/// App shell cloned strictly from `LaboratoryManagement/Frontend/src/components/lg/AppShell.tsx`,
-/// `Sidebar.tsx`, and `Header.tsx`:
-/// - Desktop (>= 1024px): Floating sidebar (8px inset, r 10, 248px expanded / 64px collapsed),
-///   sticky 52px toolbar with bottom hairline, content on canvas-subtle (max 1440px).
-/// - Tablet (< 1024px): Slide-over drawer sidebar + scrim.
-/// - Mobile (< 768px): Docked bottom tab bar (max 5 primary tabs).
 class LgAppShell extends StatefulWidget {
   final Widget brand;
   final Widget? brandCollapsed;
+  final VoidCallback? onBrandTap;
   final List<LgNavSection> sections;
+  final List<LgNavItem>? footerNavItems;
   final int selectedId;
   final ValueChanged<int> onSelect;
   final Widget? sidebarFooter;
   final String title;
   final String? subtitle;
+  final String? rootBreadcrumb;
   final List<Widget>? toolbarActions;
   final Widget body;
   final double maxContentWidth;
+  final VoidCallback? onOpenCommandPalette;
 
   const LgAppShell({
     super.key,
     required this.brand,
     this.brandCollapsed,
+    this.onBrandTap,
     required this.sections,
+    this.footerNavItems,
     required this.selectedId,
     required this.onSelect,
     this.sidebarFooter,
     required this.title,
     this.subtitle,
+    this.rootBreadcrumb,
     this.toolbarActions,
     required this.body,
     this.maxContentWidth = LgSpacing.maxContentWidth,
+    this.onOpenCommandPalette,
   });
 
   @override
@@ -96,7 +99,7 @@ class _LgAppShellState extends State<LgAppShell> {
     final tabItems = widget.sections
         .expand((s) => s.items)
         .where((i) => i.showInBottomTab)
-        .take(5)
+        .take(4)
         .toList();
 
     final sidebarWidth = isDesktop && _collapsed
@@ -107,11 +110,14 @@ class _LgAppShellState extends State<LgAppShell> {
       brand: (isDesktop && _collapsed)
           ? (widget.brandCollapsed ?? widget.brand)
           : widget.brand,
+      onBrandTap: widget.onBrandTap,
       sections: widget.sections,
+      footerNavItems: widget.footerNavItems,
       selectedId: widget.selectedId,
       collapsed: isDesktop && _collapsed,
       onSelect: _handleSelect,
-      onCloseMobile: isDesktop ? null : () => setState(() => _mobileOpen = false),
+      onCloseMobile:
+          isDesktop ? null : () => setState(() => _mobileOpen = false),
       footer: widget.sidebarFooter,
     );
 
@@ -120,6 +126,8 @@ class _LgAppShellState extends State<LgAppShell> {
         _ToolbarHeader(
           title: widget.title,
           subtitle: widget.subtitle,
+          rootBreadcrumb: widget.rootBreadcrumb,
+          onRootBreadcrumbTap: widget.onBrandTap,
           isDesktop: isDesktop,
           sidebarExpanded: isDesktop ? !_collapsed : _mobileOpen,
           onToggleSidebar: () => _toggleSidebar(isDesktop),
@@ -134,16 +142,18 @@ class _LgAppShellState extends State<LgAppShell> {
             ),
           ),
         ),
-        if (isPhone && tabItems.length > 1)
+        if (isPhone && tabItems.isNotEmpty)
           _BottomTabBar(
             items: tabItems,
             selectedId: widget.selectedId,
             onSelect: _handleSelect,
+            isMenuActive: _mobileOpen,
+            onMenuTap: () => setState(() => _mobileOpen = true),
           ),
       ],
     );
 
-    return Scaffold(
+    Widget scaffold = Scaffold(
       backgroundColor: isDark ? lg.canvas : lg.canvasSubtle,
       body: SafeArea(
         bottom: false,
@@ -183,12 +193,31 @@ class _LgAppShellState extends State<LgAppShell> {
         ),
       ),
     );
+
+    if (widget.onOpenCommandPalette != null) {
+      scaffold = CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyK, control: true):
+              widget.onOpenCommandPalette!,
+          const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
+              widget.onOpenCommandPalette!,
+        },
+        child: Focus(
+          autofocus: true,
+          child: scaffold,
+        ),
+      );
+    }
+
+    return scaffold;
   }
 }
 
 class _SidebarPanel extends StatelessWidget {
   final Widget brand;
+  final VoidCallback? onBrandTap;
   final List<LgNavSection> sections;
+  final List<LgNavItem>? footerNavItems;
   final int selectedId;
   final bool collapsed;
   final ValueChanged<int> onSelect;
@@ -197,7 +226,9 @@ class _SidebarPanel extends StatelessWidget {
 
   const _SidebarPanel({
     required this.brand,
+    this.onBrandTap,
     required this.sections,
+    this.footerNavItems,
     required this.selectedId,
     required this.collapsed,
     required this.onSelect,
@@ -209,6 +240,18 @@ class _SidebarPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final lg = LgColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    Widget brandWidget = brand;
+    if (onBrandTap != null) {
+      brandWidget = InkWell(
+        onTap: onBrandTap,
+        borderRadius: LgRadius.controlAll,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          child: brand,
+        ),
+      );
+    }
 
     return Container(
       decoration: BoxDecoration(
@@ -229,13 +272,13 @@ class _SidebarPanel extends StatelessWidget {
           SizedBox(
             height: LgSpacing.toolbarH,
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: collapsed ? 8 : 14),
+              padding: EdgeInsets.symmetric(horizontal: collapsed ? 8 : 12),
               child: Row(
                 mainAxisAlignment: collapsed
                     ? MainAxisAlignment.center
                     : MainAxisAlignment.spaceBetween,
                 children: [
-                  Flexible(child: brand),
+                  Flexible(child: brandWidget),
                   if (onCloseMobile != null)
                     IconButton(
                       tooltip: 'Đóng menu',
@@ -269,7 +312,10 @@ class _SidebarPanel extends StatelessWidget {
                     ),
                   if (section.title != null && collapsed)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 6,
+                        horizontal: 8,
+                      ),
                       child: Divider(height: 1, color: lg.hairline),
                     ),
                   for (final item in section.items)
@@ -283,6 +329,24 @@ class _SidebarPanel extends StatelessWidget {
               ],
             ),
           ),
+          if (footerNavItems != null && footerNavItems!.isNotEmpty) ...[
+            Divider(height: 1, color: lg.hairline),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final item in footerNavItems!)
+                    _SidebarNavButton(
+                      item: item,
+                      selected: item.id == selectedId,
+                      collapsed: collapsed,
+                      onTap: () => onSelect(item.id),
+                    ),
+                ],
+              ),
+            ),
+          ],
           if (footer != null) ...[
             Divider(height: 1, color: lg.hairline),
             Padding(
@@ -312,7 +376,8 @@ class _SidebarNavButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lg = LgColors.of(context);
-    final bg = selected ? lg.accent.withValues(alpha: 0.1) : Colors.transparent;
+    final bg =
+        selected ? lg.accent.withValues(alpha: 0.1) : Colors.transparent;
     final fg = selected ? lg.accentStrong : lg.ink2;
     final iconColor = selected ? lg.accentStrong : lg.ink3;
 
@@ -348,7 +413,8 @@ class _SidebarNavButton extends StatelessWidget {
                 ),
                 if (item.badgeCount != null && item.badgeCount! > 0)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
                       color: selected
                           ? lg.accent.withValues(alpha: 0.14)
@@ -382,6 +448,8 @@ class _SidebarNavButton extends StatelessWidget {
 class _ToolbarHeader extends StatelessWidget {
   final String title;
   final String? subtitle;
+  final String? rootBreadcrumb;
+  final VoidCallback? onRootBreadcrumbTap;
   final bool isDesktop;
   final bool sidebarExpanded;
   final VoidCallback onToggleSidebar;
@@ -390,6 +458,8 @@ class _ToolbarHeader extends StatelessWidget {
   const _ToolbarHeader({
     required this.title,
     this.subtitle,
+    this.rootBreadcrumb,
+    this.onRootBreadcrumbTap,
     required this.isDesktop,
     required this.sidebarExpanded,
     required this.onToggleSidebar,
@@ -399,6 +469,9 @@ class _ToolbarHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lg = LgColors.of(context);
+    final showRootCrumb =
+        rootBreadcrumb != null && MediaQuery.sizeOf(context).width >= 520;
+
     return Container(
       height: LgSpacing.toolbarH,
       padding: EdgeInsets.symmetric(horizontal: LgSpacing.pagePad(context)),
@@ -409,7 +482,9 @@ class _ToolbarHeader extends StatelessWidget {
       child: Row(
         children: [
           IconButton(
-            tooltip: sidebarExpanded ? 'Thu gọn thanh điều hướng' : 'Mở thanh điều hướng',
+            tooltip: sidebarExpanded
+                ? 'Thu gọn thanh điều hướng'
+                : 'Mở thanh điều hướng',
             icon: Icon(
               isDesktop ? Icons.view_sidebar_outlined : Icons.menu_rounded,
               size: 18,
@@ -418,29 +493,47 @@ class _ToolbarHeader extends StatelessWidget {
             constraints: const BoxConstraints.tightFor(width: 32, height: 32),
             padding: EdgeInsets.zero,
             style: IconButton.styleFrom(
-              shape: const RoundedRectangleBorder(borderRadius: LgRadius.controlAll),
+              shape:
+                  const RoundedRectangleBorder(borderRadius: LgRadius.controlAll),
             ),
             onPressed: onToggleSidebar,
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: LgText.title2(lg),
-                ),
-                if (subtitle != null && MediaQuery.sizeOf(context).width >= 640)
-                  Text(
-                    subtitle!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: LgText.subhead(lg),
+                if (showRootCrumb) ...[
+                  InkWell(
+                    onTap: onRootBreadcrumbTap,
+                    borderRadius: LgRadius.controlAll,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 3,
+                      ),
+                      child: Text(
+                        rootBreadcrumb!,
+                        style: LgText.callout(
+                          lg,
+                          color: lg.ink2,
+                          weight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
                   ),
+                  Icon(Icons.chevron_right_rounded, size: 15, color: lg.ink3),
+                ],
+                Flexible(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: LgText.headline(lg),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -461,11 +554,15 @@ class _BottomTabBar extends StatelessWidget {
   final List<LgNavItem> items;
   final int selectedId;
   final ValueChanged<int> onSelect;
+  final bool isMenuActive;
+  final VoidCallback onMenuTap;
 
   const _BottomTabBar({
     required this.items,
     required this.selectedId,
     required this.onSelect,
+    required this.isMenuActive,
+    required this.onMenuTap,
   });
 
   @override
@@ -481,45 +578,111 @@ class _BottomTabBar extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
           child: Row(
-            children: items.map((item) {
-              final selected = item.id == selectedId;
-              final fg = selected ? lg.accentStrong : lg.ink2;
-              return Expanded(
-                child: InkWell(
-                  onTap: () => onSelect(item.id),
-                  borderRadius: LgRadius.controlAll,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? lg.accent.withValues(alpha: 0.1)
-                          : Colors.transparent,
-                      borderRadius: LgRadius.controlAll,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(item.icon, size: 20, color: fg),
-                        const SizedBox(height: 2),
-                        Text(
-                          item.bottomLabel ?? item.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            height: 14 / 11,
-                            fontWeight:
-                                selected ? FontWeight.w600 : FontWeight.w500,
-                            color: fg,
-                          ),
-                        ),
-                      ],
-                    ),
+            children: [
+              for (final item in items)
+                Expanded(
+                  child: _BottomTabButton(
+                    icon: item.icon,
+                    label: item.bottomLabel ?? item.label,
+                    selected: !isMenuActive && item.id == selectedId,
+                    badgeCount: item.badgeCount,
+                    onTap: () => onSelect(item.id),
+                    lg: lg,
                   ),
                 ),
-              );
-            }).toList(),
+              Expanded(
+                child: _BottomTabButton(
+                  icon: Icons.menu_rounded,
+                  label: 'Menu',
+                  selected: isMenuActive,
+                  onTap: onMenuTap,
+                  lg: lg,
+                ),
+              ),
+            ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BottomTabButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final int? badgeCount;
+  final VoidCallback onTap;
+  final LgColors lg;
+
+  const _BottomTabButton({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    this.badgeCount,
+    required this.onTap,
+    required this.lg,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = selected ? lg.accentStrong : lg.ink2;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: LgRadius.controlAll,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
+        decoration: BoxDecoration(
+          color:
+              selected ? lg.accent.withValues(alpha: 0.1) : Colors.transparent,
+          borderRadius: LgRadius.controlAll,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(icon, size: 20, color: fg),
+                if (badgeCount != null && badgeCount! > 0)
+                  Positioned(
+                    top: -4,
+                    right: -8,
+                    child: Container(
+                      height: 15,
+                      constraints: const BoxConstraints(minWidth: 15),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: lg.accentFill,
+                        borderRadius: LgRadius.pillAll,
+                      ),
+                      child: Text(
+                        badgeCount! > 99 ? '99+' : '$badgeCount',
+                        style: const TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                          height: 1.0,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                height: 14 / 11,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: fg,
+              ),
+            ),
+          ],
         ),
       ),
     );
